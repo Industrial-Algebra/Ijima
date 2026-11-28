@@ -17,7 +17,7 @@ on:
 
 jobs:
   ingest:
-    uses: Industrial-Algebra/IA-home/.github/workflows/review-ingest.yml@main
+    uses: Industrial-Algebra/IA-ci/.github/workflows/review-ingest.yml@main
     with:
       repo_name: Ijima
       wall: ns_ia_shared
