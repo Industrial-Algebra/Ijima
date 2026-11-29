@@ -70,7 +70,7 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 candle-core = { version = "0.11", default-features = false, optional = true }
 candle-nn = { version = "0.11", default-features = false, optional = true }
 candle-transformers = { version = "0.11", default-features = false, optional = true }
-tokenizers = { version = "0.21", optional = true }
+tokenizers = { version = "0.23", optional = true }
 hf-hub = { version = "1.0", features = ["blocking"], optional = true }
 # Katakuri: the IA model-ecosystem layer (safetensors validation,
 # WordPiece tokenizer with golden-parity to tokenizers 0.21, BERT
