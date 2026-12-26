@@ -3150,9 +3150,9 @@ dependencies = [
 
 [[package]]
 name = "katakuri"
-version = "0.2.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6e11cab87f3a9738b0049b1dd89e98aacdf653617b8142e76ef0a8455834d72"
+checksum = "e2455521d78ee52b88919e970f21b3726acd5e39854daf0b06134be146161b45"
 dependencies = [
  "libc",
  "serde_json",
