@@ -524,7 +524,7 @@ export default function (pi: ExtensionAPI) {
     }),
     async execute(_tid, params, signal) {
       const { ok, status, text } = await ijimaFetch(
-        withHome(`/memories/${params.id}`),
+        withHome(`/memories/${encodeURIComponent(params.id)}`),
         "memory:write",
         { method: "DELETE" },
         signal,
@@ -668,7 +668,7 @@ export default function (pi: ExtensionAPI) {
     }),
     async execute(_tid, params, signal) {
       const { ok, status, text } = await ijimaFetch(
-        withHome(`/kg/entities/${params.entity}`),
+        withHome(`/kg/entities/${encodeURIComponent(params.entity)}`),
         "knowledge:read",
         undefined,
         signal,
@@ -774,7 +774,7 @@ export default function (pi: ExtensionAPI) {
       // Step 2: invalidate the first match
       const tripleId = triples[0].id;
       const inv = await ijimaFetch(
-        withHome(`/kg/triples/${tripleId}/invalidate`),
+        withHome(`/kg/triples/${encodeURIComponent(tripleId)}/invalidate`),
         "knowledge:write",
         { method: "POST" },
         signal,

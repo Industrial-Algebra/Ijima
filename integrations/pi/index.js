@@ -386,7 +386,7 @@ export default function (pi) {
             }),
         }),
         async execute(_tid, params, signal) {
-            const { ok, status, text } = await ijimaFetch(withHome(`/memories/${params.id}`), "memory:write", { method: "DELETE" }, signal);
+            const { ok, status, text } = await ijimaFetch(withHome(`/memories/${encodeURIComponent(params.id)}`), "memory:write", { method: "DELETE" }, signal);
             if (!ok)
                 return errorContent(status, text);
             return {
@@ -492,7 +492,7 @@ export default function (pi) {
             })),
         }),
         async execute(_tid, params, signal) {
-            const { ok, status, text } = await ijimaFetch(withHome(`/kg/entities/${params.entity}`), "knowledge:read", undefined, signal);
+            const { ok, status, text } = await ijimaFetch(withHome(`/kg/entities/${encodeURIComponent(params.entity)}`), "knowledge:read", undefined, signal);
             if (!ok)
                 return errorContent(status, text);
             const rec = JSON.parse(parse_knowledge_query_response(text));
@@ -577,7 +577,7 @@ export default function (pi) {
             }
             // Step 2: invalidate the first match
             const tripleId = triples[0].id;
-            const inv = await ijimaFetch(withHome(`/kg/triples/${tripleId}/invalidate`), "knowledge:write", { method: "POST" }, signal);
+            const inv = await ijimaFetch(withHome(`/kg/triples/${encodeURIComponent(tripleId)}/invalidate`), "knowledge:write", { method: "POST" }, signal);
             if (!inv.ok)
                 return errorContent(inv.status, inv.text);
             return {
