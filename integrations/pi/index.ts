@@ -955,12 +955,32 @@ export default function (pi: ExtensionAPI) {
     updateNamespaceStatus(ctx);
   };
 
+  const standingNamespaceInfo = (): {
+    namespace: string;
+    source: "env" | "project" | "none";
+    configPath?: string;
+  } => {
+    const envNs = (process.env.IJIMA_NAMESPACE ?? "").trim();
+    if (envNs) return { namespace: envNs, source: "env" };
+    const found = findProjectConfigFile();
+    if (found?.cfg.namespace) {
+      return { namespace: found.cfg.namespace, source: "project", configPath: found.path };
+    }
+    return { namespace: "", source: "none" };
+  };
+
   const namespaceStatusText = (): string => {
     const info = homeNamespaceInfo();
+    const standing = standingNamespaceInfo();
+    const defaultText =
+      standing.source === "none"
+        ? "personal (source: none)"
+        : `${standing.namespace} (source: ${standing.source})`;
     if (info.source === "personal") {
       return (
         "Ijima home namespace: personal (server default ns_<principal>_private; " +
-        "no session override, IJIMA_NAMESPACE unset, no .pi/ijima.json namespace)."
+        "no session override, IJIMA_NAMESPACE unset, no .pi/ijima.json namespace). " +
+        `Default: ${defaultText}.`
       );
     }
     const where =
@@ -969,7 +989,11 @@ export default function (pi: ExtensionAPI) {
         : info.source === "env"
           ? "IJIMA_NAMESPACE environment variable"
           : `.pi/ijima.json (${info.configPath})`;
-    return `Ijima home namespace: ${info.namespace} (source: ${where})`;
+    const suffix =
+      info.source === "session"
+        ? ` Default (clears session override): ${defaultText}.`
+        : ` Default (no session override): ${defaultText}.`;
+    return `Ijima home namespace: ${info.namespace} (source: ${where}).${suffix}`;
   };
 
   const validNamespaceToken = (ns: string | undefined): ns is string =>
@@ -1141,19 +1165,25 @@ export default function (pi: ExtensionAPI) {
     ];
     const title = `Ijima home namespace — current: ${current || "personal"} — select a wall` ;
     const picked = await ctx.ui.select(title, labels);
-    if (picked === undefined) return;
+    if (typeof picked !== "string" || !labels.includes(picked)) {
+      ctx.ui.notify("No namespace selected.", "info");
+      return;
+    }
 
     let out: { ok: boolean; text: string };
     if (picked === DEFAULT_LABEL) {
       out = { ok: true, text: await applyClearNamespace(true, ctx) };
     } else if (picked === OTHER_LABEL) {
       const typed = typeof ctx.ui.input === "function" ? await ctx.ui.input("Ijima home namespace", "ns_...") : undefined;
-      if (!typed || !typed.trim()) return;
+      if (!typed || !typed.trim()) {
+        ctx.ui.notify("No namespace selected.", "info");
+        return;
+      }
       out = await applySetNamespace(typed.trim(), false, true, ctx);
     } else {
-      const row = r.list.find((e, i) => labels[i] === picked) ?? r.list.find((e) => picked.startsWith(e.namespace + " "));
+      const row = r.list[labels.indexOf(picked)];
       if (!row) {
-        ctx.ui.notify(`Unrecognized menu selection: ${picked}`, "error");
+        ctx.ui.notify("No namespace selected.", "info");
         return;
       }
       out = await applySetNamespace(row.namespace, false, true, ctx);
@@ -1191,7 +1221,19 @@ export default function (pi: ExtensionAPI) {
         return;
       }
       if (tokens.length === 0 || (tokens.length === 1 && tokens[0] === "menu")) {
-        if (ctx.hasUI && typeof ctx.ui.select === "function") {
+        if (ctx.hasUI === false) {
+          const content =
+            namespaceStatusText() +
+            " Non-interactive session: use the ijima_namespace tool (action status | set | default | list).";
+          if (typeof (pi as any).sendMessage === "function") {
+            (pi as any).sendMessage(
+              { customType: "ijima-namespace-status", content, display: true },
+              { triggerTurn: false, deliverAs: "nextTurn" },
+            );
+          } else {
+            ctx.ui.notify(content, "info");
+          }
+        } else if (typeof ctx.ui.select === "function") {
           await openNamespaceMenu(ctx);
         } else {
           ctx.ui.notify(
@@ -1224,13 +1266,14 @@ export default function (pi: ExtensionAPI) {
       "Show or change this session's Ijima home namespace (saves, auto-captures, knowledge_*, wake-up). " +
       "action='status' reports the namespace and its source; 'list' returns the namespaces this token can access " +
       "(from GET /namespaces); 'set' points this session at `namespace` " +
-      "(verified on the daemon unless force=true; survives session resume); 'clear' removes " +
+      "(verified on the daemon unless force=true; survives session resume); 'default' (alias 'clear') removes " +
       "the session override. memory_search always stays scope=visible.",
     parameters: Type.Object({
       action: Type.Union([
         Type.Literal("status"),
         Type.Literal("list"),
         Type.Literal("set"),
+        Type.Literal("default"),
         Type.Literal("clear"),
       ]),
       namespace: Type.Optional(
@@ -1251,14 +1294,22 @@ export default function (pi: ExtensionAPI) {
         out = { ok: true, text: namespaceStatusText() };
       } else if (params.action === "list") {
         out = await listNamespacesResult();
-      } else if (params.action === "clear") {
+      } else if (params.action === "default" || params.action === "clear") {
         out = { ok: true, text: await applyClearNamespace(true, ctx) };
       } else if (params.action === "set") {
         out = params.namespace
           ? await applySetNamespace(params.namespace, force, true, ctx)
           : { ok: false, text: "REFUSED: namespace is required for action='set'." };
       } else {
-        out = { ok: false, text: `REFUSED: unknown action "${params.action}".` };
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: `Error: unknown action "${String((params as any)?.action)}". Valid actions: status | list | set | default.`,
+            },
+          ],
+          details: { ok: false },
+        };
       }
       const info = homeNamespaceInfo();
       return {
