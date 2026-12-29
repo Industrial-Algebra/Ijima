@@ -71,7 +71,7 @@ function findProjectConfigFile(): { path: string; cfg: ProjectConfig } | null {
     try {
       const raw = fs.readFileSync(candidate, "utf8");
       const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      if (parsed && typeof parsed === "object") {
         const o = parsed as Record<string, unknown>;
         const str = (k: string): string | undefined =>
           typeof o[k] === "string" ? (o[k] as string).trim() || undefined : undefined;
@@ -896,6 +896,35 @@ export default function (pi: ExtensionAPI) {
 
   const NAMESPACE_ENTRY_TYPE = "ijima-home-namespace";
 
+  const deriveNamespaceOverride = (branch: unknown): string | null => {
+    try {
+      if (!branch || typeof (branch as { length?: unknown }).length !== "number") {
+        return null;
+      }
+      const list = branch as Array<Record<string, any>>;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const e = list[i];
+        if (e?.type === "custom" && e?.customType === NAMESPACE_ENTRY_TYPE) {
+          const v = e?.data?.namespace;
+          return typeof v === "string" && v.trim() ? v.trim() : null;
+        }
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  };
+
+  const restoreNamespaceFromBranch = (ctx: any): void => {
+    let branch: unknown = null;
+    try {
+      branch = ctx?.sessionManager?.getBranch?.();
+    } catch {
+      branch = null;
+    }
+    setSessionNamespace(deriveNamespaceOverride(branch));
+  };
+
   const updateNamespaceStatus = (ctx: any): void => {
     try {
       if (ctx?.hasUI && typeof ctx.ui?.setStatus === "function") {
@@ -905,6 +934,11 @@ export default function (pi: ExtensionAPI) {
     } catch {
       // footer status is best-effort
     }
+  };
+
+  const refresh = async (ctx: any): Promise<void> => {
+    await refreshWakeUp();
+    updateNamespaceStatus(ctx);
   };
 
   const namespaceStatusText = (): string => {
@@ -976,6 +1010,7 @@ export default function (pi: ExtensionAPI) {
     ns: string,
     force: boolean,
     persist: boolean,
+    ctx?: any,
   ): Promise<{ ok: boolean; text: string }> => {
     if (!validNamespaceToken(ns)) {
       return { ok: false, text: `REFUSED: "${ns}" is not a valid namespace name (one non-space token required).` };
@@ -987,7 +1022,7 @@ export default function (pi: ExtensionAPI) {
     }
     setSessionNamespace(clean);
     if (persist) pi.appendEntry(NAMESPACE_ENTRY_TYPE, { namespace: sessionNamespace });
-    await refreshWakeUp();
+    await refresh(ctx);
     return {
       ok: true,
       text:
@@ -996,10 +1031,10 @@ export default function (pi: ExtensionAPI) {
     };
   };
 
-  const applyClearNamespace = async (persist: boolean): Promise<string> => {
+  const applyClearNamespace = async (persist: boolean, ctx?: any): Promise<string> => {
     setSessionNamespace(null);
     if (persist) pi.appendEntry(NAMESPACE_ENTRY_TYPE, { namespace: null });
-    await refreshWakeUp();
+    await refresh(ctx);
     return namespaceStatusText() + ". Session override cleared.";
   };
 
@@ -1096,20 +1131,19 @@ export default function (pi: ExtensionAPI) {
 
     let out: { ok: boolean; text: string };
     if (picked === DEFAULT_LABEL) {
-      out = { ok: true, text: await applyClearNamespace(true) };
+      out = { ok: true, text: await applyClearNamespace(true, ctx) };
     } else if (picked === OTHER_LABEL) {
       const typed = typeof ctx.ui.input === "function" ? await ctx.ui.input("Ijima home namespace", "ns_...") : undefined;
       if (!typed || !typed.trim()) return;
-      out = await applySetNamespace(typed.trim(), false, true);
+      out = await applySetNamespace(typed.trim(), false, true, ctx);
     } else {
       const row = r.list.find((e, i) => labels[i] === picked) ?? r.list.find((e) => picked.startsWith(e.namespace + " "));
       if (!row) {
         ctx.ui.notify(`Unrecognized menu selection: ${picked}`, "error");
         return;
       }
-      out = await applySetNamespace(row.namespace, false, true);
+      out = await applySetNamespace(row.namespace, false, true, ctx);
     }
-    updateNamespaceStatus(ctx);
     ctx.ui.notify(out.text, out.ok ? "info" : "error");
   };
 
@@ -1155,8 +1189,7 @@ export default function (pi: ExtensionAPI) {
         return;
       }
       if (tokens.length === 1 && ["default", "reset", "clear", "off"].includes(tokens[0])) {
-        const text = await applyClearNamespace(true);
-        updateNamespaceStatus(ctx);
+        const text = await applyClearNamespace(true, ctx);
         ctx.ui.notify(text, "info");
         return;
       }
@@ -1164,8 +1197,7 @@ export default function (pi: ExtensionAPI) {
         ctx.ui.notify(USAGE, "error");
         return;
       }
-      const res = await applySetNamespace(tokens[0], force, true);
-      updateNamespaceStatus(ctx);
+      const res = await applySetNamespace(tokens[0], force, true, ctx);
       ctx.ui.notify(res.text, res.ok ? "info" : "error");
     },
   });
@@ -1205,15 +1237,14 @@ export default function (pi: ExtensionAPI) {
       } else if (params.action === "list") {
         out = await listNamespacesResult();
       } else if (params.action === "clear") {
-        out = { ok: true, text: await applyClearNamespace(true) };
+        out = { ok: true, text: await applyClearNamespace(true, ctx) };
       } else if (params.action === "set") {
         out = params.namespace
-          ? await applySetNamespace(params.namespace, force, true)
+          ? await applySetNamespace(params.namespace, force, true, ctx)
           : { ok: false, text: "REFUSED: namespace is required for action='set'." };
       } else {
         out = { ok: false, text: `REFUSED: unknown action "${params.action}".` };
       }
-      updateNamespaceStatus(ctx);
       const info = homeNamespaceInfo();
       return {
         content: [{ type: "text" as const, text: out.text }],
@@ -1222,35 +1253,32 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
-  pi.on("session_start", async (_event, ctx) => {
-    // Restore session override from the active branch (not abandoned branches),
-    // with an explicit --ijima-namespace CLI flag winning over stored entries.
-    let branchNs: string | null = null;
-    try {
-      const branch = ctx.sessionManager.getBranch();
-      for (let i = branch.length - 1; i >= 0; i--) {
-        const e = branch[i] as any;
-        if (e?.type === "custom" && e?.customType === NAMESPACE_ENTRY_TYPE) {
-          const v = e.data?.namespace;
-          branchNs = typeof v === "string" && v.trim() ? v.trim() : null;
-          break;
+  pi.on("session_start", async (event: any, ctx: any) => {
+    const reason = event?.reason;
+    if (reason === "startup" || reason === "new") {
+      const rawFlag = pi.getFlag("ijima-namespace");
+      const flagNs = typeof rawFlag === "string" ? rawFlag.trim() : "";
+      if (flagNs) {
+        let branchNs: string | null = null;
+        try {
+          branchNs = deriveNamespaceOverride(ctx?.sessionManager?.getBranch?.());
+        } catch {
+          branchNs = null;
+        }
+        if (branchNs !== flagNs) {
+          pi.appendEntry(NAMESPACE_ENTRY_TYPE, { namespace: flagNs });
         }
       }
-    } catch {
-      branchNs = null;
     }
-    const rawFlag = pi.getFlag("ijima-namespace");
-    const flagNs = typeof rawFlag === "string" ? rawFlag.trim() : "";
-    if (flagNs) {
-      setSessionNamespace(flagNs);
-      if (branchNs !== sessionNamespace) {
-        pi.appendEntry(NAMESPACE_ENTRY_TYPE, { namespace: sessionNamespace });
-      }
-    } else {
-      setSessionNamespace(branchNs);
-    }
-    await refreshWakeUp();
-    updateNamespaceStatus(ctx);
+    // The active branch is the single source of the override on every
+    // reason (startup/new included: the flag was appended above).
+    restoreNamespaceFromBranch(ctx);
+    await refresh(ctx);
+  });
+
+  pi.on("session_tree", async (_event: any, ctx: any) => {
+    restoreNamespaceFromBranch(ctx);
+    await refresh(ctx);
   });
 
   // Auto-capture: after each assistant turn, store the exchange. The
