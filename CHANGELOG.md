@@ -19,7 +19,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the target wall first and refuse on 403 or unreachable daemon unless
   `force` is given, naming the principal and an admin `/namespaces/grant`
   command. The active wall shows in the footer status line and the memory
-  reminder; wake-up refreshes immediately on switch.
+  reminder; wake-up refreshes immediately on switch. Bare `/ijima-namespace`
+  opens an interactive picker (`ui.select`) built from `GET /namespaces`
+  (walls the token can access, with kind and memory counts, plus `default`
+  and a type-a-name row); `/ijima-namespace list` and `ijima_namespace`
+  `action='list'` return the same accessible-wall list as text.
 
 ### Fixed
 

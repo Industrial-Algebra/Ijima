@@ -51,12 +51,32 @@ Point a running session at a wall without restarting pi or editing shell
 environment:
 
 ```
-/ijima-namespace                      # show current wall and where it came from
+/ijima-namespace                      # interactive picker menu (non-interactive: shows status)
+/ijima-namespace status               # show current wall and where it came from (no fetch)
+/ijima-namespace list                 # list walls this token can access (GET /namespaces)
 /ijima-namespace ns_kellas_shared     # switch this session to the Kellas Cat wall
 /ijima-namespace ns_orthant_shared    # switch to the Studio Orthant wall
 /ijima-namespace pin ns_orthant_shared # also write .pi/ijima.json in this cwd for future sessions
 /ijima-namespace default              # clear session override (aliases: reset, clear, off)
 ```
+
+- **Interactive picker (`/ijima-namespace` or `/ijima-namespace menu`).**
+  Queries `GET /namespaces` (requires only `memory:read` — not admin) and
+  opens `ui.select` with the walls this token can access, ordered for
+  project work: your personal wall, `shared` walls, `global`, then
+  `ns_import_*` staging walls. Each row shows kind, memory count, and the
+  server's wall description when configured. Two extra rows sit at the
+  bottom: `default` (clears the session override, showing what it falls
+  back to) and `other…` (prompts for a namespace name not listed, then
+  runs the same access check). Esc cancels with no change. Selecting a wall
+  switches and persists it just like typing its name.
+- **Accessible set vs personal home.** `GET /namespaces` (without
+  `?all=true`, which is admin-only) returns the caller's personal wall,
+  `global`, walls they are a member of, and `ns_import_*` staging walls —
+  every one of which the server's `resolve_ns` allows for `?namespace=`
+  reads and writes. Older servers without `GET /namespaces` return 404;
+  the menu and `list` report that and you can still pass a wall name
+  directly.
 
 - **Session scope and persistence.** A session override beats
   `IJIMA_NAMESPACE` and `.pi/ijima.json`. It is stored in the session file
@@ -75,8 +95,9 @@ environment:
 - **At launch:** `pi --ijima-namespace ns_orthant_shared` (the flag also
   wins over a saved session override when passed on resume).
 - **From the agent:** the `ijima_namespace` tool takes
-  `action: "status" | "set" | "pin" | "clear"`, plus optional `namespace`
-  and `force`. The current wall is also shown in the footer status line
+  `action: "status" | "list" | "set" | "pin" | "clear"`, plus optional
+  `namespace` and `force`. `list` returns the accessible walls from
+  `GET /namespaces` as text (the tool never opens a modal dialog). The current wall is also shown in the footer status line
   (`ijima:<ns>` when a home namespace is set) and in the system-prompt
   memory reminder.
 - **What follows the home namespace.** `memory_save`, auto-capture,

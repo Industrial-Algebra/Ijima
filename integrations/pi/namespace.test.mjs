@@ -149,10 +149,10 @@ try {
   const cmd = env.commands.get("ijima-namespace");
   const tool = env.tools.get("ijima_namespace");
 
-  // status: no network calls
+  // explicit status: no network calls
   let calls = mockFetch(() => { throw new Error("network not allowed for status"); });
-  await cmd.handler("", env.ctx);
-  check("n11 status with empty args notifies and makes no requests", env.notifications.length === 1 && calls.length === 0);
+  await cmd.handler("status", env.ctx);
+  check("n11 status subcommand notifies and makes no requests", env.notifications.length === 1 && calls.length === 0);
   check("n12 status reports personal when nothing set", env.notifications.at(-1).msg.includes("personal"));
 
   // set -> 200 probes namespace directly, refreshes wake-up from new wall, persists entry
@@ -268,6 +268,86 @@ try {
   const invCalls = mockFetch((u) => ({ body: u.includes("/invalidate") ? {} : [{ id: "t1" }] }));
   try { await env.tools.get("knowledge_invalidate").execute("k5", { subject: "a", predicate: "b", object: "c" }, undefined); } catch { /* parser shape irrelevant */ }
   check("n37 knowledge_invalidate sends namespace on BOTH find and invalidate requests", invCalls.length === 2 && invCalls.every((c) => c.url.includes("namespace=ns_kg_shared")), JSON.stringify(invCalls.map((c) => c.url)));
+  // ── 3. Listing accessible namespaces and interactive menu ─────────────
+  setSessionNamespace(null);
+  const NS_PAYLOAD = [
+    { namespace: "ns_import_alpha", kind: "import", memories: 120, description: null },
+    { namespace: "global", kind: "global", memories: 0, description: null },
+    { namespace: "ns_orthant_shared", kind: "shared", memories: 2, description: "Studio Orthant" },
+    { namespace: "ns_kellas_shared", kind: "shared", memories: 1, description: null },
+    { namespace: "ns_pi-test_private", kind: "private", memories: 9, description: null },
+  ];
+  const nsListMock = () => mockFetch((u) => {
+    if (u.includes("/namespaces")) return { body: NS_PAYLOAD };
+    if (u.includes("/wakeup")) return { body: { identity: { principal: "pi-test" }, personal_essentials: [] } };
+    return { body: [] };
+  });
+
+  // n38: bare command in non-UI mode does not open a dialog or fetch
+  setSessionNamespace(null);
+  const envNoUi = makePi({ cwd: bare });
+  mod.default(envNoUi.pi);
+  envNoUi.ctx.hasUI = false;
+  let selectCalled = 0;
+  envNoUi.ctx.ui.select = async () => { selectCalled++; return undefined; };
+  calls = mockFetch(() => { throw new Error("no network expected"); });
+  await envNoUi.commands.get("ijima-namespace").handler("", envNoUi.ctx);
+  check("n38 bare command without UI falls back to status without select or network", selectCalled === 0 && calls.length === 0 && envNoUi.notifications.length === 1);
+
+  // n39: tool action 'list' fetches GET /namespaces (never ?all=true) and lists walls
+  const envL = makePi({ cwd: bare });
+  mod.default(envL.pi);
+  calls = nsListMock();
+  const listRes = await envL.tools.get("ijima_namespace").execute("l1", { action: "list" }, undefined);
+  check("n39 tool list queries GET /namespaces without all=true", calls.some((c) => c.url === "http://test-daemon:7373/namespaces" && !c.url.includes("all=")), JSON.stringify(calls.map((c) => c.url)));
+  check("n39b tool list text contains all namespaces and kinds", NS_PAYLOAD.every((e) => listRes.content[0].text.includes(e.namespace)) && listRes.content[0].text.includes("shared") && listRes.details.ok === true);
+  globalThis.fetch = async () => ({ ok: false, status: 403, text: async () => "forbidden" });
+  const listDenied = await envL.tools.get("ijima_namespace").execute("l2", { action: "list" }, undefined);
+  check("n39c tool list reports server refusal with ok=false in details", listDenied.details.ok === false && listDenied.content[0].text.includes("403"));
+
+  // n40: bare command with UI opens select; picking a wall switches and persists
+  setSessionNamespace(null);
+  const envM = makePi({ cwd: bare });
+  mod.default(envM.pi);
+  let seenTitle = ""; let seenOptions = [];
+  envM.ctx.ui.select = async (title, options) => { seenTitle = title; seenOptions = options; return options.find((o) => o.includes("ns_kellas_shared")); };
+  envM.ctx.ui.input = async () => { throw new Error("input should not be called for a listed wall"); };
+  nsListMock();
+  await envM.commands.get("ijima-namespace").handler("", envM.ctx);
+  check("n40 bare command in UI calls select once and switches to chosen namespace", homeNamespace() === "ns_kellas_shared" && envM.appended.at(-1)?.data?.namespace === "ns_kellas_shared");
+  check("n41 menu lists personal before shared and import last", seenOptions.findIndex((o) => o.includes("ns_pi-test_private")) < seenOptions.findIndex((o) => o.includes("ns_orthant_shared")) && seenOptions.findIndex((o) => o.includes("ns_orthant_shared")) < seenOptions.findIndex((o) => o.includes("ns_import_alpha")), JSON.stringify(seenOptions));
+  check("n41b menu shows description when server provides one", seenOptions.some((o) => o.includes("ns_orthant_shared") && o.includes("Studio Orthant")));
+  check("n41c title names current home namespace", seenTitle.includes("personal") || seenTitle.includes("ns_"));
+
+  // n42: Esc (select resolves undefined) leaves namespace unchanged and appends nothing
+  setSessionNamespace("ns_before_shared");
+  const beforeEntries = envM.appended.length;
+  envM.ctx.ui.select = async () => undefined;
+  nsListMock();
+  await envM.commands.get("ijima-namespace").handler("", envM.ctx);
+  check("n42 cancelling menu changes nothing and persists nothing", homeNamespace() === "ns_before_shared" && envM.appended.length === beforeEntries);
+
+  // n43: choosing default row clears session override
+  setSessionNamespace("ns_before_shared");
+  envM.ctx.ui.select = async (_t, options) => options.find((o) => o.startsWith("default"));
+  nsListMock();
+  await envM.commands.get("ijima-namespace").handler("", envM.ctx);
+  check("n43 choosing default in menu clears session override", homeNamespace() === "");
+
+  // n44: choosing the 'other' row prompts via input and applies typed namespace
+  envM.ctx.ui.select = async (_t, options) => options.find((o) => o.startsWith("other"));
+  envM.ctx.ui.input = async () => "ns_typed_wall_shared";
+  nsListMock();
+  await envM.commands.get("ijima-namespace").handler("", envM.ctx);
+  check("n44 'other' row prompts and sets the typed namespace", homeNamespace() === "ns_typed_wall_shared");
+
+  // n45: explicit 'list' subcommand prints accessible walls via notify
+  setSessionNamespace(null);
+  envM.notifications.length = 0;
+  nsListMock();
+  await envM.commands.get("ijima-namespace").handler("list", envM.ctx);
+  check("n45 'list' subcommand notifies with namespace list", envM.notifications.length === 1 && envM.notifications[0].msg.includes("ns_kellas_shared") && envM.notifications[0].msg.includes("ns_import_alpha"));
+
 } finally {
   setSessionNamespace(null);
   globalThis.fetch = savedFetch;

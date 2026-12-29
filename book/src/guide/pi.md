@@ -79,15 +79,26 @@ worktree, or set `IJIMA_NAMESPACE`.
 To switch walls without restarting pi or editing shell env:
 
 ```
+/ijima-namespace                       # interactive picker menu of accessible walls
+/ijima-namespace list                  # print accessible walls (GET /namespaces)
+/ijima-namespace status                # show current wall and its source
 /ijima-namespace ns_kellas_shared      # Kellas Cat wall, this session
 /ijima-namespace ns_orthant_shared     # Studio Orthant wall, this session
 /ijima-namespace pin ns_orthant_shared # also write .pi/ijima.json in cwd
 /ijima-namespace default               # clear session override
 ```
 
+The picker uses `GET /namespaces` (needs only `memory:read`) to list the
+walls this token can access — personal, `shared`, `global`, and
+`ns_import_*` — ordered personal, shared, global, imports, with kind and
+memory counts and any configured wall description. It ends with a
+`default` row (clear override) and an `other…` row (type a name not
+listed); Esc cancels unchanged. Without an interactive UI, bare
+`/ijima-namespace` falls back to status.
+
 Or start pi already pointed: `pi --ijima-namespace ns_orthant_shared`.
 The agent can do it too via the `ijima_namespace` tool
-(`action: "status" | "set" | "pin" | "clear"`).
+(`action: "status" | "list" | "set" | "pin" | "clear"`).
 
 Session overrides are persisted in the session file (not `process.env`)
 and restored from the active branch on resume. Before setting or pinning,

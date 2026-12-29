@@ -29,15 +29,19 @@ personal (private by default).
 
 Switch or check it at runtime:
 
-- **User:** `/ijima-namespace <ns>` (session override, persisted in the
-  session and restored on resume from the active branch), `/ijima-namespace pin
-  <ns>` (writes `.pi/ijima.json` in cwd for future sessions), `/ijima-namespace
-  default` (clears override), or `pi --ijima-namespace <ns>` at launch.
-- **Agent:** the `ijima_namespace` tool (`action: "status" | "set" | "pin" |
-  "clear"`, optional `namespace` and `force`). Use it when the user asks to
-  switch walls or when `status` shows you are in the wrong wall. `set` and
-  `pin` verify access first and refuse on 403 (not a member / wrong wall name)
-  unless `force` is given.
+- **User:** bare `/ijima-namespace` opens an interactive picker of
+  accessible walls from `GET /namespaces` (personal, shared, global,
+  imports, plus `default` and an `other…` prompt). `/ijima-namespace <ns>`
+  sets directly (session override, persisted in the session and restored
+  on resume from the active branch), `/ijima-namespace list` prints
+  accessible walls, `/ijima-namespace pin <ns>` writes `.pi/ijima.json` in
+  cwd for future sessions, `/ijima-namespace default` clears override, or
+  `pi --ijima-namespace <ns>` at launch.
+- **Agent:** the `ijima_namespace` tool (`action: "status" | "list" | "set"
+  | "pin" | "clear"`, optional `namespace` and `force`). Use `list` to see
+  which walls this token can write to before suggesting one, and `set` or
+  `pin` to switch. `set` and `pin` verify access first and refuse on 403
+  (not a member / wrong wall name) unless `force` is given.
 - **Worktree gotcha:** `.pi/ijima.json` walks up from `process.cwd()`, not git
   root. A worktree outside the main checkout's directory tree (e.g.
   `~/worktrees/<repo>/<branch>`) misses a config file at the main checkout's
