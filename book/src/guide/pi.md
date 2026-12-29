@@ -17,10 +17,15 @@ Three environment variables — only the token is required:
 
 For `url` and `token_file`, precedence is always **environment → project
 file (`.pi/ijima.json`, nearest walking up from the process cwd) → default**.
-For `namespace`, precedence is **session override → environment → project
-file → personal** (the session override is set with `/ijima-namespace`,
-`--ijima-namespace` or the `ijima_namespace` tool; see below). The file may
-also set `url` and `token_file` directly.
+For `namespace`, precedence is one chain: **active-branch session override →
+environment (`IJIMA_NAMESPACE`) → nearest project file (`.pi/ijima.json`,
+walking up from `process.cwd()`) → personal**. The session override is the
+latest `ijima-home-namespace` entry on the active session branch, set with
+`/ijima-namespace` or the `ijima_namespace` tool and persisted in the
+session file; `--ijima-namespace` is a launch choice, not another precedence
+level (at startup or `/new` it appends an entry; reload/resume/fork and
+`/tree` derive from the active branch). The file may also set `url` and
+`token_file` directly.
 
 Mint the grant on the daemon:
 
@@ -60,13 +65,15 @@ Instead of exporting the variable per shell (or per systemd unit), a
 { "namespace": "ns_orthant_shared" }
 ```
 
-The extension reads the nearest `.pi/ijima.json` walking up from the
-session root (nearest wins, so a monorepo can override a parent). Optional
-`url` and `token_file` keys pin the daemon and credentials the same way.
-Precedence is always **environment → project file → default**, so an
-an exported `IJIMA_NAMESPACE` overrides the declaration — and an org repo
-cloned anywhere lands in its wall on first launch, no shell configuration
-at all. This is the recommended form for multi-org fleets.
+The extension reads the nearest `.pi/ijima.json` walking up from
+`process.cwd()` (nearest wins, so a monorepo can override a parent).
+Optional `url` and `token_file` keys fix the daemon and credentials the
+same way. The namespace chain is **active-branch session override →
+`IJIMA_NAMESPACE` environment → nearest project file → personal**, so an
+exported `IJIMA_NAMESPACE` overrides the declaration, a session override
+beats both, and an org repo cloned anywhere lands in its wall on first
+launch with no shell configuration at all. This is the recommended form
+for multi-org fleets.
 
 **Worktrees:** the walk follows `process.cwd()`, not git. A worktree under
 `~/worktrees/...` outside the repo directory never passes through the
@@ -91,23 +98,33 @@ walls this token can access — personal, `shared`, `global`, and
 `ns_import_*` — ordered personal, shared, global, imports, with kind and
 memory counts and any configured wall description. It ends with a
 `default` row (clear override) and an `other…` row (type a name not
-listed); Esc cancels unchanged. Without an interactive UI, bare
-`/ijima-namespace` falls back to status.
+listed). Selecting only the exact offered row applies; Esc, invalid, or
+unlisted responses leave state unchanged and show "No namespace selected."
+Without an interactive UI (`ctx.hasUI === false`), bare `/ijima-namespace`
+never opens a picker and emits one session transcript message with the
+status text and the hint `Non-interactive session: use the ijima_namespace
+tool (action status | set | default | list).`
 
-Or start pi already pointed: `pi --ijima-namespace ns_orthant_shared`.
-The agent can do it too via the `ijima_namespace` tool
-(`action: "status" | "list" | "set" | "clear"`).
+Or start pi already pointed: `pi --ijima-namespace ns_orthant_shared`. The
+flag is a launch choice: at `startup` or `/new` it appends a session entry
+for that namespace; reload, resume, fork and `/tree` derive the override
+from the active branch instead (never replaying a carried flag over a
+later choice). `/ijima-namespace status` reports the current wall and
+what `default` would resolve to next (namespace or personal, and source
+`env`/`project`/`none`). The agent can do it too via the `ijima_namespace`
+tool (`action: "status" | "list" | "set" | "default" | "clear"`; unknown
+actions return an error listing the valid actions).
 
 Session overrides are persisted in the session file (not `process.env`)
-and restored from the active branch on resume. Before setting,
-the extension checks `GET /memories?namespace=<ns>&limit=1`. A 403
-(misspelled wall or missing membership) refuses the switch, names your
-principal, and prints the admin `/namespaces/grant` command for that
-principal (`<principal>` if unknown). An unreachable daemon also refuses;
-its message names the daemon URL, states the principal cannot be
-determined while offline, and prints the same grant command with
-`<principal>` as a literal placeholder. Pass `force` to override either
-refusal.
+and derived from the active branch on startup/new/reload/resume/fork and
+`/tree` navigation. Before setting, the extension checks
+`GET /memories?namespace=<ns>&limit=1`. A 403 (misspelled wall or missing
+membership) refuses the switch, names your principal, and prints the
+admin `/namespaces/grant` command for that principal (`<principal>` if
+unknown). An unreachable daemon also refuses; its message names the daemon
+URL, states the principal cannot be determined while offline, and prints
+the same grant command with `<principal>` as a literal placeholder. Pass
+`force` to override either refusal.
 Saves, auto-captures, `memory_delete`, `knowledge_*` and wake-up follow the
 home namespace; `memory_search` stays `scope=visible` so recall spans walls.
 

@@ -32,15 +32,21 @@ Switch or check it at runtime:
 - **User:** bare `/ijima-namespace` opens an interactive picker of
   accessible walls from `GET /namespaces` (personal, shared, global,
   imports, plus `default` and an `other…` prompt). `/ijima-namespace <ns>`
-  sets directly (session override, persisted in the session and restored
-  on resume from the active branch), `/ijima-namespace list` prints
-  accessible walls, `/ijima-namespace default` clears override, or
-  `pi --ijima-namespace <ns>` at launch.
+  sets directly (session override, persisted in the session and derived
+  from the active branch on startup/new/reload/resume/fork and `/tree`),
+  `/ijima-namespace list` prints accessible walls, `/ijima-namespace
+  default` clears override, or `pi --ijima-namespace <ns>` at launch
+  (startup/new append an entry; reload/resume/fork use the branch).
 - **Agent:** the `ijima_namespace` tool (`action: "status" | "list" | "set"
-  | "clear"`, optional `namespace` and `force`). Use `list` to see
-  which walls this token can access before suggesting one, and `set`
-  to switch. `set` verifies access first and refuses on 403
-  (not a member / wrong wall name) unless `force` is given.
+  | "default" | "clear"`, optional `namespace` and `force`). Use `list` to
+  see which walls this token can access before suggesting one, and `set`
+  to switch. **Listing establishes visibility, not write authorization:**
+  `GET /namespaces` only checks `memory:read`; storing memories and adding
+  triples separately require `memory:write` / `knowledge:write` and
+  membership grants. `set` probes read access (`GET /memories?limit=1`)
+  first and refuses on 403 (not a member / wrong wall name) or an
+  unreachable daemon unless `force` is given; `status` reports what
+  `default` would resolve to next.
 - **Worktree gotcha:** `.pi/ijima.json` walks up from `process.cwd()`, not git
   root. A worktree outside the main checkout's directory tree (e.g.
   `~/worktrees/<repo>/<branch>`) misses a config file at the main checkout's

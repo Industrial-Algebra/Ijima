@@ -21,7 +21,7 @@ of org scoping. Put a config at the project root:
 { "namespace": "ns_orthant_shared" }
 ```
 
-Optional keys `url` and `token_file` pin the daemon and credentials the
+Optional keys `url` and `token_file` fix the daemon and credentials the
 same way. Resolution walks up from the process cwd (nearest file wins).
 For `namespace`, precedence is **session override → environment variable →
 project file → personal**; for `url` and `token_file` it is **environment
@@ -67,8 +67,14 @@ environment:
   server's wall description when configured. Two extra rows sit at the
   bottom: `default` (clears the session override, showing what it falls
   back to) and `other…` (prompts for a namespace name not listed, then
-  runs the same access check). Esc cancels with no change. Selecting a wall
-  switches and persists it just like typing its name.
+  runs the same access check). Only an exact offered row value is
+  accepted; Esc, invalid, or unlisted responses leave state unchanged and
+  show "No namespace selected." Selecting a wall switches and persists it
+  just like typing its name. Without an interactive UI (`ctx.hasUI ===
+  false`), bare `/ijima-namespace` never opens the picker and emits one
+  session transcript message with the status text plus `Non-interactive
+  session: use the ijima_namespace tool (action status | set | default |
+  list).`
 - **Accessible set vs personal home.** `GET /namespaces` (without
   `?all=true`, which is admin-only) returns the caller's personal wall,
   `global`, walls they are a member of, and `ns_import_*` staging walls —
@@ -77,11 +83,16 @@ environment:
   the menu and `list` report that and you can still pass a wall name
   directly.
 
-- **Session scope and persistence.** A session override beats
+- **Session scope and persistence.** A session override is the latest
+  `ijima-home-namespace` entry on the active session branch and beats
   `IJIMA_NAMESPACE` and `.pi/ijima.json`. It is stored in the session file
-  via `pi.appendEntry` and restored on `resume`/`reload` from the active
-  branch (`getBranch()`), so tree navigation to an earlier branch restores
-  the wall that branch was using. It does not mutate `process.env`.
+  via `pi.appendEntry` and derived from the active branch
+  (`getBranch()`) on startup, `/new`, reload, resume, fork and `/tree`
+  (`session_tree`); reload/resume/fork never append or replay a carried
+  launch flag, and tree navigation restores the wall that branch was using.
+  It does not mutate `process.env`. `status` also reports what `default`
+  would resolve to next (namespace or personal, and source `env` /
+  `project` / `none`).
 - **Checked before switching.** `set` first probes
   `GET /memories?namespace=<ns>&limit=1`, then refreshes `/wakeup` from
   the new wall on success. The two refusal cases are distinct:
@@ -95,11 +106,15 @@ environment:
     `<principal>` as a literal placeholder.
 
   Pass `force` (or `force=true` on the tool) to switch anyway.
-- **At launch:** `pi --ijima-namespace ns_orthant_shared` (the flag also
-  wins over a saved session override when passed on resume).
+- **At launch:** `pi --ijima-namespace ns_orthant_shared`. The flag is a
+  launch choice: at `startup` and `/new` it appends a session entry for
+  that namespace; reload, resume and fork derive from the active branch
+  and never replay the carried flag over a later choice.
 - **From the agent:** the `ijima_namespace` tool takes
-  `action: "status" | "list" | "set" | "clear"`, plus optional
-  `namespace` and `force`. `list` returns the accessible walls from
+  `action: "status" | "list" | "set" | "default" | "clear"` (with
+  `default`/`clear` aliases), plus optional `namespace` and `force`. An
+  unknown action returns an error naming the action and the valid list
+  with no side effects. `list` returns the accessible walls from
   `GET /namespaces` as text (the tool never opens a modal dialog). The current wall is also shown in the footer status line
   (`ijima:<ns>` when a home namespace is set) and in the system-prompt
   memory reminder.
