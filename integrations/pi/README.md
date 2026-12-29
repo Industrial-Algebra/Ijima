@@ -84,11 +84,17 @@ environment:
   the wall that branch was using. It does not mutate `process.env`.
 - **Checked before switching.** `set` first probes
   `GET /memories?namespace=<ns>&limit=1`, then refreshes `/wakeup` from
-  the new wall on success.
-  On HTTP 403 (misspelled wall name or principal not yet granted
-  membership) or an unreachable daemon, the switch is **refused** and the
-  message names the principal and prints an admin `/namespaces/grant`
-  command. Pass `force` (or `force=true` on the tool) to switch anyway.
+  the new wall on success. The two refusal cases are distinct:
+  - **HTTP 403** (misspelled wall name or principal not yet granted
+    membership): the switch is **refused** and the message names the
+    principal and prints an admin `/namespaces/grant` command
+    (`<principal>` as a placeholder when identity is unknown).
+  - **Unreachable daemon**: the switch is **refused**; the message names
+    the daemon URL, states that the principal cannot be determined while
+    offline, and prints the same admin `/namespaces/grant` command with
+    `<principal>` as a literal placeholder.
+
+  Pass `force` (or `force=true` on the tool) to switch anyway.
 - **At launch:** `pi --ijima-namespace ns_orthant_shared` (the flag also
   wins over a saved session override when passed on resume).
 - **From the agent:** the `ijima_namespace` tool takes

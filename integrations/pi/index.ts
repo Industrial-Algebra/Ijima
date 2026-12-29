@@ -999,6 +999,11 @@ export default function (pi: ExtensionAPI) {
   const validNamespaceToken = (ns: string | undefined): ns is string =>
     typeof ns === "string" && ns.trim().length > 0 && !/\s/.test(ns.trim());
 
+  const grantCommand = (ns: string, who: string): string =>
+    `curl -X POST "$IJIMA_URL/namespaces/grant" -H "Authorization: Bearer $IJIMA_ADMIN_TOKEN" ` +
+    `-H 'Content-Type: application/json' ` +
+    `-d '{"namespace":"${ns}","principal":"${who}"}'`;
+
   const probeNamespace = async (
     ns: string,
   ): Promise<{ ok: boolean; message: string }> => {
@@ -1029,18 +1034,24 @@ export default function (pi: ExtensionAPI) {
           `REFUSED: namespace "${ns}" returned HTTP 403 for principal ${who}. ` +
           "Shared walls are membership-gated and the name must be exact " +
           "(e.g. ns_kellas_shared, ns_orthant_shared). An admin can grant access: " +
-          `curl -X POST "$IJIMA_URL/namespaces/grant" -H "Authorization: Bearer $IJIMA_ADMIN_TOKEN" ` +
-          `-H 'Content-Type: application/json' ` +
-          `-d '{"namespace":"${ns}","principal":"${who}"}' . ` +
-          "Or pass 'force' to set it without checking.",
+          grantCommand(ns, who) + " . Or pass 'force' to set it without checking.",
+      };
+    }
+    if (res.status === 0) {
+      const url = resolveIjimaUrl();
+      return {
+        ok: false,
+        message:
+          `REFUSED: could not verify namespace "${ns}" — daemon unreachable at ${url}. ` +
+          "The principal cannot be determined while offline. " +
+          "An admin can grant access once the daemon is reachable: " +
+          grantCommand(ns, "<principal>") + " . Pass 'force' to set it anyway.",
       };
     }
     return {
       ok: false,
       message:
-        `REFUSED: could not verify namespace "${ns}" (${
-          res.status === 0 ? "daemon unreachable" : `HTTP ${res.status}`
-        }): ${res.text.slice(0, 200)}. Pass 'force' to set it anyway.`,
+        `REFUSED: could not verify namespace "${ns}" (HTTP ${res.status}): ${res.text.slice(0, 200)}. Pass 'force' to set it anyway.`,
     };
   };
 

@@ -100,9 +100,14 @@ The agent can do it too via the `ijima_namespace` tool
 
 Session overrides are persisted in the session file (not `process.env`)
 and restored from the active branch on resume. Before setting,
-the extension checks `GET /memories?namespace=<ns>&limit=1`; a 403 or
-unreachable daemon refuses the switch and prints the admin
-`/namespaces/grant` command for your principal (pass `force` to override).
+the extension checks `GET /memories?namespace=<ns>&limit=1`. A 403
+(misspelled wall or missing membership) refuses the switch, names your
+principal, and prints the admin `/namespaces/grant` command for that
+principal (`<principal>` if unknown). An unreachable daemon also refuses;
+its message names the daemon URL, states the principal cannot be
+determined while offline, and prints the same grant command with
+`<principal>` as a literal placeholder. Pass `force` to override either
+refusal.
 Saves, auto-captures, `memory_delete`, `knowledge_*` and wake-up follow the
 home namespace; `memory_search` stays `scope=visible` so recall spans walls.
 

@@ -14,9 +14,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   session without restarting pi or editing shell env. Session overrides
   beat `IJIMA_NAMESPACE` and `.pi/ijima.json`, persist via `pi.appendEntry`
   (restored from the active session branch on resume), and clear with
-  `default`. `set` probes the target wall first and refuses on 403 or
-  unreachable daemon unless `force` is given, naming the principal and an
-  admin `/namespaces/grant` command. The active wall shows in the footer status line and the memory
+  `default`. `set` probes the target wall first and refuses unless
+  `force` is given: on 403 (membership/name denied) it names the principal
+  and prints an admin `/namespaces/grant` command; on an unreachable
+  daemon it names the daemon URL, states the principal cannot be
+  determined while offline, and prints the same grant command with
+  `<principal>` as a literal placeholder. The active wall shows in the footer status line and the memory
   reminder; wake-up refreshes immediately on switch. Bare `/ijima-namespace`
   opens an interactive picker (`ui.select`) built from `GET /namespaces`
   (walls the token can access, with kind and memory counts, plus `default`
