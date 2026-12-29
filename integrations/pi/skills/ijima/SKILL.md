@@ -20,12 +20,44 @@ an Ijima daemon running elsewhere. All memories live **server-side**, in
 | `ns_import_<source>` | **Bulk-imported legacy corpora** — this is where most memories usually live | Everyone (staging) |
 | `ns_<org>_shared` | Org/team walls (e.g. company projects) | **Members only** |
 
-Many deployments configure a **home namespace** (`IJIMA_NAMESPACE`, or the
-declarative `.pi/ijima.json` at the project root — see the extension
-README — e.g.
-`ns_ia_shared`): captures, saves, and wake-up then operate there instead of
-the personal namespace — shared knowledge stays shared, one org wall keeps
-the other org walled. Unset = personal (private by default).
+Many deployments configure a **home namespace**: captures, saves, KG writes,
+`memory_delete` and wake-up then operate there instead of the personal
+namespace — shared knowledge stays shared, one org wall keeps the other org
+walled. Precedence: **session override → `IJIMA_NAMESPACE` env → `.pi/ijima.json`
+`namespace` (nearest walking up from `process.cwd()`) → personal**. Unset =
+personal (private by default).
+
+Switch or check it at runtime:
+
+- **User:** bare `/ijima-namespace` opens an interactive picker of
+  accessible walls from `GET /namespaces` (personal, shared, global,
+  imports, plus `default` and an `other…` prompt). `/ijima-namespace <ns>`
+  sets directly (session override, persisted in the session and derived
+  from the active branch on startup/new/reload/resume/fork and `/tree`),
+  `/ijima-namespace list` prints accessible walls, `/ijima-namespace
+  default` clears override, or `pi --ijima-namespace <ns>` at launch
+  (startup/new append an entry; reload/resume/fork use the branch).
+- **Agent:** the `ijima_namespace` tool (`action: "status" | "list" | "set"
+  | "default" | "clear"`, optional `namespace` and `force`). Use `list` to
+  see which walls this token can access before suggesting one, and `set`
+  to switch. **Listing establishes visibility, not write authorization:**
+  `GET /namespaces` only checks `memory:read`; storing memories and adding
+  triples separately require `memory:write` / `knowledge:write` and
+  membership grants. `set` probes read access (`GET /memories?limit=1`)
+  first and refuses on 403 (not a member / wrong wall name) or an
+  unreachable daemon unless `force` is given; `status` reports what
+  `default` would resolve to next.
+- **Worktree gotcha:** `.pi/ijima.json` walks up from `process.cwd()`, not git
+  root. A worktree outside the main checkout's directory tree (e.g.
+  `~/worktrees/<repo>/<branch>`) misses a config file at the main checkout's
+  parent and writes to personal unless pointed explicitly.
+- **Read vs write scope:** `memory_search` always searches `scope=visible`
+  (private + `global` + `ns_import_*` + org walls you belong to), regardless
+  of home namespace — so search finding a memory does not mean your writes
+  land in that wall. The `project` argument to `memory_save` is a metadata
+  tag only; it never chooses a namespace. When correcting an old memory with
+  `supersedes`, check you are in the wall that holds the original —
+  supersession is namespace-local.
 
 `GET /wakeup` tells you your principal identity. There is **no global
 "list everything" for agents** — that census is admin-only.

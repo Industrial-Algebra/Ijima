@@ -4,6 +4,61 @@ All notable changes to Ijima are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`ijima-pi`: point a session's home namespace from inside pi.** New
+  `/ijima-namespace` slash command, `ijima_namespace` agent tool and
+  `--ijima-namespace` CLI flag switch the home namespace for a running
+  session without restarting pi or editing shell env. Precedence is one
+  chain: active-branch session override → `IJIMA_NAMESPACE` → nearest
+  `.pi/ijima.json` namespace (walking up from `process.cwd()`) → personal.
+  The override is the latest `ijima-home-namespace` entry on the active
+  session branch, persists via `pi.appendEntry`, and is derived from
+  `getBranch()` on `startup`/`new`/`reload`/`resume`/`fork` and on
+  `session_tree` (so `/tree` restores that branch's wall and reload never
+  replays a carried launch flag). The launch flag appends an entry only at
+  startup/new. `default` clears the override; `status` also reports what
+  `default` would resolve to next (namespace or personal, and source
+  `env`/`project`/`none`). `set` probes the target wall first with
+  `GET /memories?namespace=<ns>&limit=1` and refuses unless `force` is
+  given: on 403 (membership/name denied) it names the principal and prints
+  an admin `/namespaces/grant` command; on an unreachable daemon it names
+  the daemon URL, states the principal cannot be determined while offline,
+  and prints the same grant command with `<principal>` as a literal
+  placeholder. The active wall shows in the footer status line and the
+  memory reminder; wake-up refreshes after every session lifecycle event
+  and every set/default/clear, and stale wake-up responses are discarded.
+  Bare `/ijima-namespace` opens an interactive picker (`ui.select`) built
+  from `GET /namespaces` (walls the token can access, with kind and memory
+  counts, plus `default` and a type-a-name row) that accepts only exact
+  offered values (invalid/cancel shows "No namespace selected.");
+  `/ijima-namespace list` and `ijima_namespace action='list'` return the
+  same accessible-wall list as text. Without an interactive UI
+  (`ctx.hasUI === false`), bare `/ijima-namespace` never opens a picker and
+  emits one session transcript message with the status text and the
+  `ijima_namespace` tool hint. Unknown tool actions return an error naming
+  the action and the valid list (`status | list | set | default`) with no
+  side effects.
+
+### Fixed
+
+- **`ijima-pi`: `memory_delete` and `knowledge_*` now pass `?namespace=`**
+  from the home namespace (`withHome`), like `memory_save` and
+  auto-capture already did — previously deleting or writing KG facts in a
+  namespaced session hit the personal namespace instead. `memory_search`
+  intentionally remains `scope=visible`.
+- **`ijima-pi`: percent-encode resource IDs and triple IDs as URL path
+  segments** (`issue#42`, `C#`, `C#:is:language`) so fragments or query
+  delimiters cannot drop the `?namespace=` wall; each tool captures its
+  home wall once at entry, `ijima_namespace` runs with
+  `executionMode: "sequential"` so wall changes serialize with destructive
+  tools, and both legs of `knowledge_invalidate` use that captured wall.
+- **`ijima-pi`: array-valued child `.pi/ijima.json` keeps the pre-existing
+  resolution boundary** — it stops the ancestor walk (falling back to the
+  standing chain) instead of newly activating an ancestor's connection.
+
 ## [0.4.3] — 2026-11-27 — the addressable walls
 
 - **Configurable doctrine namespace** (the fossil fix): the daemon's
