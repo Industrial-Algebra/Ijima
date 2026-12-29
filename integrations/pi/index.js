@@ -151,12 +151,15 @@ export function homeNamespaceInfo() {
 function withExplicitNs(p, ns) {
     return p + (p.includes("?") ? "&" : "?") + `namespace=${encodeURIComponent(ns)}`;
 }
-/** Appends `?namespace=` (or `&`) when a home namespace is configured. */
-export function withHome(path) {
-    const ns = homeNamespace();
+/** Appends `?namespace=` (or `&`) for a captured namespace (empty = raw). */
+export function withNamespace(path, ns) {
     if (!ns)
         return path;
     return path + (path.includes("?") ? "&" : "?") + `namespace=${encodeURIComponent(ns)}`;
+}
+/** Appends `?namespace=` (or `&`) when a home namespace is configured. */
+export function withHome(path) {
+    return withNamespace(path, homeNamespace());
 }
 /** Deterministic content-derived memory id: same content -> same id. */
 async function contentId(content) {
@@ -355,13 +358,14 @@ export default function (pi) {
             })),
         }),
         async execute(_tid, params, signal) {
+            const ns = homeNamespace();
             const id = await contentId(params.content);
             const body = build_save_request(id, params.content, params.project ?? "general", params.topic ?? "general", params.importance, {
                 evidence: params.evidence,
                 citations: params.citations,
                 supersedes: params.supersedes,
             });
-            const { ok, status, text } = await ijimaFetch(withHome("/memories"), "memory:write", { method: "POST", body }, signal);
+            const { ok, status, text } = await ijimaFetch(withNamespace("/memories", ns), "memory:write", { method: "POST", body }, signal);
             if (!ok)
                 return errorContent(status, text);
             const result = JSON.parse(parse_save_response(text));
@@ -386,7 +390,8 @@ export default function (pi) {
             }),
         }),
         async execute(_tid, params, signal) {
-            const { ok, status, text } = await ijimaFetch(withHome(`/memories/${encodeURIComponent(params.id)}`), "memory:write", { method: "DELETE" }, signal);
+            const ns = homeNamespace();
+            const { ok, status, text } = await ijimaFetch(withNamespace(`/memories/${encodeURIComponent(params.id)}`, ns), "memory:write", { method: "DELETE" }, signal);
             if (!ok)
                 return errorContent(status, text);
             return {
@@ -410,8 +415,9 @@ export default function (pi) {
             })),
         }),
         async execute(_tid, params, signal) {
+            const ns = homeNamespace();
             const body = build_check_duplicate_request(params.content);
-            const { ok, status, text } = await ijimaFetch(withHome("/memories/check"), "memory:read", { method: "POST", body }, signal);
+            const { ok, status, text } = await ijimaFetch(withNamespace("/memories/check", ns), "memory:read", { method: "POST", body }, signal);
             if (!ok)
                 return errorContent(status, text);
             const result = JSON.parse(parse_check_duplicate_response(text));
@@ -457,8 +463,9 @@ export default function (pi) {
             })),
         }),
         async execute(_tid, params, signal) {
+            const ns = homeNamespace();
             const body = build_knowledge_add_request(params.subject, params.predicate, params.object, params.valid_from ?? null, null);
-            const { ok, status, text } = await ijimaFetch(withHome("/kg/triples"), "knowledge:write", { method: "POST", body }, signal);
+            const { ok, status, text } = await ijimaFetch(withNamespace("/kg/triples", ns), "knowledge:write", { method: "POST", body }, signal);
             if (!ok)
                 return errorContent(status, text);
             const triple = JSON.parse(parse_knowledge_add_response(text));
@@ -492,7 +499,8 @@ export default function (pi) {
             })),
         }),
         async execute(_tid, params, signal) {
-            const { ok, status, text } = await ijimaFetch(withHome(`/kg/entities/${encodeURIComponent(params.entity)}`), "knowledge:read", undefined, signal);
+            const ns = homeNamespace();
+            const { ok, status, text } = await ijimaFetch(withNamespace(`/kg/entities/${encodeURIComponent(params.entity)}`, ns), "knowledge:read", undefined, signal);
             if (!ok)
                 return errorContent(status, text);
             const rec = JSON.parse(parse_knowledge_query_response(text));
@@ -521,7 +529,8 @@ export default function (pi) {
         description: "Overview of the knowledge graph.",
         parameters: Type.Object({}),
         async execute(_tid, _params, signal) {
-            const { ok, status, text } = await ijimaFetch(withHome("/kg/stats"), "knowledge:read", undefined, signal);
+            const ns = homeNamespace();
+            const { ok, status, text } = await ijimaFetch(withNamespace("/kg/stats", ns), "knowledge:read", undefined, signal);
             if (!ok)
                 return errorContent(status, text);
             const stats = JSON.parse(text);
@@ -558,9 +567,10 @@ export default function (pi) {
             })),
         }),
         async execute(_tid, params, signal) {
+            const ns = homeNamespace();
             // Step 1: find the triple
             const qs = `subject=${encodeURIComponent(params.subject)}&predicate=${encodeURIComponent(params.predicate)}&object=${encodeURIComponent(params.object)}`;
-            const find = await ijimaFetch(withHome(`/kg/triples?${qs}`), "knowledge:read", undefined, signal);
+            const find = await ijimaFetch(withNamespace(`/kg/triples?${qs}`, ns), "knowledge:read", undefined, signal);
             if (!find.ok)
                 return errorContent(find.status, find.text);
             const triples = JSON.parse(find.text);
@@ -577,7 +587,7 @@ export default function (pi) {
             }
             // Step 2: invalidate the first match
             const tripleId = triples[0].id;
-            const inv = await ijimaFetch(withHome(`/kg/triples/${encodeURIComponent(tripleId)}/invalidate`), "knowledge:write", { method: "POST" }, signal);
+            const inv = await ijimaFetch(withNamespace(`/kg/triples/${encodeURIComponent(tripleId)}/invalidate`, ns), "knowledge:write", { method: "POST" }, signal);
             if (!inv.ok)
                 return errorContent(inv.status, inv.text);
             return {
@@ -602,7 +612,8 @@ export default function (pi) {
             })),
         }),
         async execute(_tid, _params, signal) {
-            const { ok, status, text } = await ijimaFetch(withHome("/kg/timeline"), "knowledge:read", undefined, signal);
+            const ns = homeNamespace();
+            const { ok, status, text } = await ijimaFetch(withNamespace("/kg/timeline", ns), "knowledge:read", undefined, signal);
             if (!ok)
                 return errorContent(status, text);
             const triples = JSON.parse(parse_knowledge_timeline_response(text));
@@ -635,9 +646,12 @@ export default function (pi) {
     let wakeUpText = null;
     let knownPrincipal = null;
     const refreshWakeUp = async () => {
-        const { ok, text } = await ijimaFetch(withHome("/wakeup"), "memory:read", {
+        const ns = homeNamespace();
+        const { ok, text } = await ijimaFetch(withNamespace("/wakeup", ns), "memory:read", {
             method: "GET",
         });
+        if (homeNamespace() !== ns)
+            return;
         if (!ok) {
             wakeUpText = null;
             return;
@@ -950,6 +964,7 @@ export default function (pi) {
     pi.registerTool({
         name: "ijima_namespace",
         label: "Ijima Namespace",
+        executionMode: "sequential",
         description: "Show or change this session's Ijima home namespace (saves, auto-captures, knowledge_*, wake-up). " +
             "action='status' reports the namespace and its source; 'list' returns the namespaces this token can access " +
             "(from GET /namespaces); 'set' points this session at `namespace` " +
@@ -1029,6 +1044,7 @@ export default function (pi) {
     // failure (capture must never interrupt a session). Lands as
     // AutoCapture provenance server-side; dedup handles repeats.
     pi.on("turn_end", async (event, ctx) => {
+        const ns = homeNamespace();
         if (event?.message?.role !== "assistant")
             return;
         const assistantText = extractText(event?.message?.content);
@@ -1064,7 +1080,7 @@ export default function (pi) {
         body.session_id = sessionId;
         body.created_at = new Date().toISOString();
         try {
-            await ijimaFetch(withHome("/memories"), "memory:write", {
+            await ijimaFetch(withNamespace("/memories", ns), "memory:write", {
                 method: "POST",
                 body: JSON.stringify(body),
             });

@@ -199,11 +199,15 @@ function withExplicitNs(p: string, ns: string): string {
   return p + (p.includes("?") ? "&" : "?") + `namespace=${encodeURIComponent(ns)}`;
 }
 
-/** Appends `?namespace=` (or `&`) when a home namespace is configured. */
-export function withHome(path: string): string {
-  const ns = homeNamespace();
+/** Appends `?namespace=` (or `&`) for a captured namespace (empty = raw). */
+export function withNamespace(path: string, ns: string): string {
   if (!ns) return path;
   return path + (path.includes("?") ? "&" : "?") + `namespace=${encodeURIComponent(ns)}`;
+}
+
+/** Appends `?namespace=` (or `&`) when a home namespace is configured. */
+export function withHome(path: string): string {
+  return withNamespace(path, homeNamespace());
 }
 
 /** Deterministic content-derived memory id: same content -> same id. */
@@ -480,6 +484,7 @@ export default function (pi: ExtensionAPI) {
       ),
     }),
     async execute(_tid, params, signal) {
+      const ns = homeNamespace();
       const id = await contentId(params.content);
       const body = build_save_request(
         id,
@@ -494,7 +499,7 @@ export default function (pi: ExtensionAPI) {
         },
       );
       const { ok, status, text } = await ijimaFetch(
-        withHome("/memories"),
+        withNamespace("/memories", ns),
         "memory:write",
         { method: "POST", body },
         signal,
@@ -523,8 +528,9 @@ export default function (pi: ExtensionAPI) {
       }),
     }),
     async execute(_tid, params, signal) {
+      const ns = homeNamespace();
       const { ok, status, text } = await ijimaFetch(
-        withHome(`/memories/${encodeURIComponent(params.id)}`),
+        withNamespace(`/memories/${encodeURIComponent(params.id)}`, ns),
         "memory:write",
         { method: "DELETE" },
         signal,
@@ -556,9 +562,10 @@ export default function (pi: ExtensionAPI) {
       ),
     }),
     async execute(_tid, params, signal) {
+      const ns = homeNamespace();
       const body = build_check_duplicate_request(params.content);
       const { ok, status, text } = await ijimaFetch(
-        withHome("/memories/check"),
+        withNamespace("/memories/check", ns),
         "memory:read",
         { method: "POST", body },
         signal,
@@ -617,6 +624,7 @@ export default function (pi: ExtensionAPI) {
       ),
     }),
     async execute(_tid, params, signal) {
+      const ns = homeNamespace();
       const body = build_knowledge_add_request(
         params.subject,
         params.predicate,
@@ -625,7 +633,7 @@ export default function (pi: ExtensionAPI) {
         null, // confidence defaults to 1.0 in Rust
       );
       const { ok, status, text } = await ijimaFetch(
-        withHome("/kg/triples"),
+        withNamespace("/kg/triples", ns),
         "knowledge:write",
         { method: "POST", body },
         signal,
@@ -667,8 +675,9 @@ export default function (pi: ExtensionAPI) {
       ),
     }),
     async execute(_tid, params, signal) {
+      const ns = homeNamespace();
       const { ok, status, text } = await ijimaFetch(
-        withHome(`/kg/entities/${encodeURIComponent(params.entity)}`),
+        withNamespace(`/kg/entities/${encodeURIComponent(params.entity)}`, ns),
         "knowledge:read",
         undefined,
         signal,
@@ -702,8 +711,9 @@ export default function (pi: ExtensionAPI) {
     description: "Overview of the knowledge graph.",
     parameters: Type.Object({}),
     async execute(_tid, _params, signal) {
+      const ns = homeNamespace();
       const { ok, status, text } = await ijimaFetch(
-        withHome("/kg/stats"),
+        withNamespace("/kg/stats", ns),
         "knowledge:read",
         undefined,
         signal,
@@ -748,10 +758,11 @@ export default function (pi: ExtensionAPI) {
       ),
     }),
     async execute(_tid, params, signal) {
+      const ns = homeNamespace();
       // Step 1: find the triple
       const qs = `subject=${encodeURIComponent(params.subject)}&predicate=${encodeURIComponent(params.predicate)}&object=${encodeURIComponent(params.object)}`;
       const find = await ijimaFetch(
-        withHome(`/kg/triples?${qs}`),
+        withNamespace(`/kg/triples?${qs}`, ns),
         "knowledge:read",
         undefined,
         signal,
@@ -774,7 +785,7 @@ export default function (pi: ExtensionAPI) {
       // Step 2: invalidate the first match
       const tripleId = triples[0].id;
       const inv = await ijimaFetch(
-        withHome(`/kg/triples/${encodeURIComponent(tripleId)}/invalidate`),
+        withNamespace(`/kg/triples/${encodeURIComponent(tripleId)}/invalidate`, ns),
         "knowledge:write",
         { method: "POST" },
         signal,
@@ -805,8 +816,9 @@ export default function (pi: ExtensionAPI) {
       ),
     }),
     async execute(_tid, _params, signal) {
+      const ns = homeNamespace();
       const { ok, status, text } = await ijimaFetch(
-        withHome("/kg/timeline"),
+        withNamespace("/kg/timeline", ns),
         "knowledge:read",
         undefined,
         signal,
@@ -848,9 +860,11 @@ export default function (pi: ExtensionAPI) {
   let knownPrincipal: string | null = null;
 
   const refreshWakeUp = async (): Promise<void> => {
-    const { ok, text } = await ijimaFetch(withHome("/wakeup"), "memory:read", {
+    const ns = homeNamespace();
+    const { ok, text } = await ijimaFetch(withNamespace("/wakeup", ns), "memory:read", {
       method: "GET",
     });
+    if (homeNamespace() !== ns) return;
     if (!ok) {
       wakeUpText = null;
       return;
@@ -1205,6 +1219,7 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "ijima_namespace",
     label: "Ijima Namespace",
+    executionMode: "sequential",
     description:
       "Show or change this session's Ijima home namespace (saves, auto-captures, knowledge_*, wake-up). " +
       "action='status' reports the namespace and its source; 'list' returns the namespaces this token can access " +
@@ -1287,6 +1302,7 @@ export default function (pi: ExtensionAPI) {
   // failure (capture must never interrupt a session). Lands as
   // AutoCapture provenance server-side; dedup handles repeats.
   pi.on("turn_end", async (event: any, ctx: any) => {
+    const ns = homeNamespace();
     if (event?.message?.role !== "assistant") return;
     const assistantText = extractText(event?.message?.content);
     if (!assistantText || assistantText.length < 20) return;
@@ -1323,7 +1339,7 @@ export default function (pi: ExtensionAPI) {
     body.session_id = sessionId;
     body.created_at = new Date().toISOString();
     try {
-      await ijimaFetch(withHome("/memories"), "memory:write", {
+      await ijimaFetch(withNamespace("/memories", ns), "memory:write", {
         method: "POST",
         body: JSON.stringify(body),
       });
