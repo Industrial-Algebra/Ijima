@@ -34,13 +34,12 @@ Switch or check it at runtime:
   imports, plus `default` and an `other…` prompt). `/ijima-namespace <ns>`
   sets directly (session override, persisted in the session and restored
   on resume from the active branch), `/ijima-namespace list` prints
-  accessible walls, `/ijima-namespace pin <ns>` writes `.pi/ijima.json` in
-  cwd for future sessions, `/ijima-namespace default` clears override, or
+  accessible walls, `/ijima-namespace default` clears override, or
   `pi --ijima-namespace <ns>` at launch.
 - **Agent:** the `ijima_namespace` tool (`action: "status" | "list" | "set"
-  | "pin" | "clear"`, optional `namespace` and `force`). Use `list` to see
-  which walls this token can write to before suggesting one, and `set` or
-  `pin` to switch. `set` and `pin` verify access first and refuse on 403
+  | "clear"`, optional `namespace` and `force`). Use `list` to see
+  which walls this token can access before suggesting one, and `set`
+  to switch. `set` verifies access first and refuses on 403
   (not a member / wrong wall name) unless `force` is given.
 - **Worktree gotcha:** `.pi/ijima.json` walks up from `process.cwd()`, not git
   root. A worktree outside the main checkout's directory tree (e.g.

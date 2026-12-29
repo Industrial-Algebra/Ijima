@@ -765,51 +765,6 @@ export default function (pi) {
         await refreshWakeUp();
         return namespaceStatusText() + ". Session override cleared.";
     };
-    const applyPinNamespace = async (ns, cwd, force) => {
-        if (!validNamespaceToken(ns)) {
-            return { ok: false, text: `REFUSED: "${ns}" is not a valid namespace name (one non-space token required).` };
-        }
-        const clean = ns.trim();
-        if (!force) {
-            const probe = await probeNamespace(clean);
-            if (!probe.ok)
-                return { ok: false, text: probe.message };
-        }
-        const file = path.join(cwd, ".pi", "ijima.json");
-        let next = {};
-        if (fs.existsSync(file)) {
-            try {
-                const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
-                if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-                    return { ok: false, text: `REFUSED: ${file} is not a JSON object — not overwriting it.` };
-                }
-                next = { ...parsed };
-            }
-            catch (err) {
-                return {
-                    ok: false,
-                    text: `REFUSED: ${file} is not valid JSON (${err instanceof Error ? err.message : String(err)}) — not overwriting it.`,
-                };
-            }
-        }
-        next.namespace = clean;
-        try {
-            fs.mkdirSync(path.dirname(file), { recursive: true });
-            fs.writeFileSync(file, JSON.stringify(next, null, 2) + "\n", "utf8");
-        }
-        catch (err) {
-            return { ok: false, text: `REFUSED: could not write ${file}: ${err instanceof Error ? err.message : String(err)}` };
-        }
-        await refreshWakeUp();
-        const active = homeNamespace();
-        const maskedNote = active !== clean
-            ? ` Note: currently masked by ${homeNamespaceInfo().source} (${active || "personal"}); run /ijima-namespace default to use the pinned value.`
-            : "";
-        return {
-            ok: true,
-            text: `Pinned namespace ${clean} in ${file} (url/token_file keys preserved). New pi sessions in this directory tree use it.${maskedNote}`,
-        };
-    };
     /** Sort project-useful walls first: own private, shared, global, then imports. */
     const namespaceRank = (kind) => kind === "private" ? 0 : kind === "shared" ? 1 : kind === "global" ? 2 : kind === "import" ? 3 : 4;
     const fetchNamespaces = async () => {
@@ -911,12 +866,12 @@ export default function (pi) {
         updateNamespaceStatus(ctx);
         ctx.ui.notify(out.text, out.ok ? "info" : "error");
     };
-    const USAGE = "Usage: /ijima-namespace [menu] | status | list | <namespace> [force] | pin <namespace> [force] | default " +
+    const USAGE = "Usage: /ijima-namespace [menu] | status | list | <namespace> [force] | default " +
         "(aliases: reset, clear, off)";
     pi.registerCommand("ijima-namespace", {
-        description: "Show, pick, or set this session's Ijima home namespace (/ijima-namespace opens a menu; or <ns> | list | pin <ns> | default)",
+        description: "Show, pick, or set this session's Ijima home namespace (/ijima-namespace opens a menu; or <ns> | list | default)",
         getArgumentCompletions: (prefix) => {
-            const items = ["menu", "status", "list", "default", "pin"]
+            const items = ["menu", "status", "list", "default"]
                 .filter((v) => v.startsWith(prefix))
                 .map((v) => ({ value: v, label: v }));
             return items.length ? items : null;
@@ -953,16 +908,6 @@ export default function (pi) {
                 ctx.ui.notify(text, "info");
                 return;
             }
-            if (tokens[0] === "pin") {
-                if (tokens.length !== 2) {
-                    ctx.ui.notify(USAGE, "error");
-                    return;
-                }
-                const res = await applyPinNamespace(tokens[1], ctx.cwd ?? process.cwd(), force);
-                updateNamespaceStatus(ctx);
-                ctx.ui.notify(res.text, res.ok ? "info" : "error");
-                return;
-            }
             if (tokens.length !== 1) {
                 ctx.ui.notify(USAGE, "error");
                 return;
@@ -978,22 +923,20 @@ export default function (pi) {
         description: "Show or change this session's Ijima home namespace (saves, auto-captures, knowledge_*, wake-up). " +
             "action='status' reports the namespace and its source; 'list' returns the namespaces this token can access " +
             "(from GET /namespaces); 'set' points this session at `namespace` " +
-            "(verified on the daemon unless force=true; survives session resume); 'pin' writes it to " +
-            ".pi/ijima.json in the session cwd for future sessions in that directory tree; 'clear' removes " +
+            "(verified on the daemon unless force=true; survives session resume); 'clear' removes " +
             "the session override. memory_search always stays scope=visible.",
         parameters: Type.Object({
             action: Type.Union([
                 Type.Literal("status"),
                 Type.Literal("list"),
                 Type.Literal("set"),
-                Type.Literal("pin"),
                 Type.Literal("clear"),
             ]),
             namespace: Type.Optional(Type.String({
-                description: "Exact namespace name, e.g. ns_kellas_shared or ns_orthant_shared (required for set/pin)",
+                description: "Exact namespace name, e.g. ns_kellas_shared or ns_orthant_shared (required for set)",
             })),
             force: Type.Optional(Type.Boolean({
-                description: "Skip the daemon access check for set/pin (default false)",
+                description: "Skip the daemon access check for set (default false)",
             })),
         }),
         async execute(_tid, params, _signal, _onUpdate, ctx) {
@@ -1014,9 +957,7 @@ export default function (pi) {
                     : { ok: false, text: "REFUSED: namespace is required for action='set'." };
             }
             else {
-                out = params.namespace
-                    ? await applyPinNamespace(params.namespace, ctx?.cwd ?? process.cwd(), force)
-                    : { ok: false, text: "REFUSED: namespace is required for action='pin'." };
+                out = { ok: false, text: `REFUSED: unknown action "${params.action}".` };
             }
             updateNamespaceStatus(ctx);
             const info = homeNamespaceInfo();

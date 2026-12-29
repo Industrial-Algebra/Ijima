@@ -33,8 +33,8 @@ broken config never breaks a session.
 > checkout's directory tree (e.g. `~/worktrees/<repo>/<branch>` next to
 > `~/worktrees` rather than inside the repo) never passes through the
 > main checkout's `.pi/ijima.json` and lands in your personal namespace
-> unless you set the namespace in that session, pin one in the worktree,
-> or export `IJIMA_NAMESPACE`.
+> unless you set the namespace in that session or export
+> `IJIMA_NAMESPACE`.
 
 ### Environment variables
 
@@ -56,7 +56,6 @@ environment:
 /ijima-namespace list                 # list walls this token can access (GET /namespaces)
 /ijima-namespace ns_kellas_shared     # switch this session to the Kellas Cat wall
 /ijima-namespace ns_orthant_shared    # switch to the Studio Orthant wall
-/ijima-namespace pin ns_orthant_shared # also write .pi/ijima.json in this cwd for future sessions
 /ijima-namespace default              # clear session override (aliases: reset, clear, off)
 ```
 
@@ -83,19 +82,17 @@ environment:
   via `pi.appendEntry` and restored on `resume`/`reload` from the active
   branch (`getBranch()`), so tree navigation to an earlier branch restores
   the wall that branch was using. It does not mutate `process.env`.
-- **Checked before switching.** `set` and `pin` first probe
+- **Checked before switching.** `set` first probes
   `GET /memories?namespace=<ns>&limit=1`, then refreshes `/wakeup` from
   the new wall on success.
   On HTTP 403 (misspelled wall name or principal not yet granted
   membership) or an unreachable daemon, the switch is **refused** and the
   message names the principal and prints an admin `/namespaces/grant`
   command. Pass `force` (or `force=true` on the tool) to switch anyway.
-  `pin` merges into an existing `.pi/ijima.json`, preserving `url` and
-  `token_file`, and refuses to overwrite invalid JSON.
 - **At launch:** `pi --ijima-namespace ns_orthant_shared` (the flag also
   wins over a saved session override when passed on resume).
 - **From the agent:** the `ijima_namespace` tool takes
-  `action: "status" | "list" | "set" | "pin" | "clear"`, plus optional
+  `action: "status" | "list" | "set" | "clear"`, plus optional
   `namespace` and `force`. `list` returns the accessible walls from
   `GET /namespaces` as text (the tool never opens a modal dialog). The current wall is also shown in the footer status line
   (`ijima:<ns>` when a home namespace is set) and in the system-prompt

@@ -1,6 +1,6 @@
 // Offline unit tests for runtime home-namespace switching:
 // /ijima-namespace command, ijima_namespace tool, --ijima-namespace flag,
-// session persistence via appendEntry, pin to .pi/ijima.json, and home
+// session persistence via appendEntry and home
 // scoping of memory_delete + knowledge_* calls. Mocked fetch — no daemon.
 // Run: node namespace.test.mjs  (after tsc build)
 
@@ -216,33 +216,12 @@ try {
   await cmd.handler("default", env.ctx);
   check("n25 'default' clears session override", homeNamespace() === "" && env.statuses.at(-1).text === undefined);
 
-  // pin writes .pi/ijima.json preserving url/token_file, probes first
-  const pinDir = fs.mkdtempSync(path.join(os.tmpdir(), "ijima-ns-pin-"));
-  jsonFile(pinDir, { url: "http://kept:7373", token_file: "~/.config/ijima/keep" });
-  const pinCtx = { ...env.ctx, cwd: pinDir };
+  // tool surface
+  setSessionNamespace(null);
   calls = mockFetch((u) => {
     if (u.includes("/wakeup")) return { body: { identity: { principal: "pi-test" }, personal_essentials: [] } };
     return { body: [] };
   });
-  env.notifications.length = 0;
-  await cmd.handler("pin ns_orthant_shared", pinCtx);
-  const written = JSON.parse(fs.readFileSync(path.join(pinDir, ".pi", "ijima.json"), "utf8"));
-  process.chdir(pinDir);
-  check("n26 pin writes namespace and preserves url/token_file", written.namespace === "ns_orthant_shared" && written.url === "http://kept:7373" && written.token_file === "~/.config/ijima/keep");
-  check("n27 pin applies via project file when no session override is set", homeNamespace() === "ns_orthant_shared" && homeNamespaceInfo().source === "project");
-  process.chdir(bare);
-
-  // pin refuses on unparseable existing config rather than clobbering
-  const badPin = fs.mkdtempSync(path.join(os.tmpdir(), "ijima-ns-badpin-"));
-  fs.mkdirSync(path.join(badPin, ".pi"), { recursive: true });
-  fs.writeFileSync(path.join(badPin, ".pi", "ijima.json"), "{ broken");
-  setSessionNamespace(null);
-  env.notifications.length = 0;
-  await cmd.handler("pin ns_kellas_shared", { ...env.ctx, cwd: badPin });
-  check("n28 pin refuses to overwrite invalid existing JSON", fs.readFileSync(path.join(badPin, ".pi", "ijima.json"), "utf8") === "{ broken" && env.notifications.at(-1).level === "error");
-
-  // tool surface
-  setSessionNamespace(null);
   let res = await tool.execute("t1", { action: "set", namespace: "ns_kellas_shared" }, undefined);
   check("n29 tool set switches namespace and returns text", homeNamespace() === "ns_kellas_shared" && res.content[0].text.includes("ns_kellas_shared"));
   res = await tool.execute("t2", { action: "status" }, undefined);

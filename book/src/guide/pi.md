@@ -71,8 +71,7 @@ at all. This is the recommended form for multi-org fleets.
 **Worktrees:** the walk follows `process.cwd()`, not git. A worktree under
 `~/worktrees/...` outside the repo directory never passes through the
 repo's `.pi/ijima.json` and falls back to your personal namespace. Use
-`/ijima-namespace` in that session, `pin` a `.pi/ijima.json` in the
-worktree, or set `IJIMA_NAMESPACE`.
+`/ijima-namespace` in that session or set `IJIMA_NAMESPACE`.
 
 ### Pointing a session from inside pi (`/ijima-namespace`)
 
@@ -84,7 +83,6 @@ To switch walls without restarting pi or editing shell env:
 /ijima-namespace status                # show current wall and its source
 /ijima-namespace ns_kellas_shared      # Kellas Cat wall, this session
 /ijima-namespace ns_orthant_shared     # Studio Orthant wall, this session
-/ijima-namespace pin ns_orthant_shared # also write .pi/ijima.json in cwd
 /ijima-namespace default               # clear session override
 ```
 
@@ -98,10 +96,10 @@ listed); Esc cancels unchanged. Without an interactive UI, bare
 
 Or start pi already pointed: `pi --ijima-namespace ns_orthant_shared`.
 The agent can do it too via the `ijima_namespace` tool
-(`action: "status" | "list" | "set" | "pin" | "clear"`).
+(`action: "status" | "list" | "set" | "clear"`).
 
 Session overrides are persisted in the session file (not `process.env`)
-and restored from the active branch on resume. Before setting or pinning,
+and restored from the active branch on resume. Before setting,
 the extension checks `GET /memories?namespace=<ns>&limit=1`; a 403 or
 unreachable daemon refuses the switch and prints the admin
 `/namespaces/grant` command for your principal (pass `force` to override).
