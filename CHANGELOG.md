@@ -4,6 +4,31 @@ All notable changes to Ijima are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`ijima-pi`: point a session's home namespace from inside pi.** New
+  `/ijima-namespace` slash command, `ijima_namespace` agent tool and
+  `--ijima-namespace` CLI flag switch the home namespace for a running
+  session without restarting pi or editing shell env. Session overrides
+  beat `IJIMA_NAMESPACE` and `.pi/ijima.json`, persist via `pi.appendEntry`
+  (restored from the active session branch on resume), and clear with
+  `default`. `pin` writes `.pi/ijima.json` in cwd (preserving `url` and
+  `token_file` and refusing invalid existing JSON). `set` and `pin` probe
+  the target wall first and refuse on 403 or unreachable daemon unless
+  `force` is given, naming the principal and an admin `/namespaces/grant`
+  command. The active wall shows in the footer status line and the memory
+  reminder; wake-up refreshes immediately on switch.
+
+### Fixed
+
+- **`ijima-pi`: `memory_delete` and `knowledge_*` now pass `?namespace=`**
+  from the home namespace (`withHome`), like `memory_save` and
+  auto-capture already did — previously deleting or writing KG facts in a
+  namespaced session hit the personal namespace instead. `memory_search`
+  intentionally remains `scope=visible`.
+
 ## [0.4.3] — 2026-11-27 — the addressable walls
 
 - **Configurable doctrine namespace** (the fossil fix): the daemon's

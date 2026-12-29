@@ -61,19 +61,17 @@ export interface ProjectConfig {
 }
 
 /**
- * Reads the nearest `.pi/ijima.json` walking up from the process cwd —
- * the repo declares which wall it belongs to, so an org repo cloned
- * anywhere lands in its namespace on first launch. Invalid JSON is
- * ignored silently (a broken config never breaks the session).
+ * Finds the nearest valid `.pi/ijima.json` walking up from the process cwd,
+ * returning both its path and the normalized keys.
  */
-export function resolveProjectConfig(): ProjectConfig {
+function findProjectConfigFile(): { path: string; cfg: ProjectConfig } | null {
   let dir = process.cwd();
   for (;;) {
     const candidate = path.join(dir, ".pi", "ijima.json");
     try {
       const raw = fs.readFileSync(candidate, "utf8");
       const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === "object") {
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         const o = parsed as Record<string, unknown>;
         const str = (k: string): string | undefined =>
           typeof o[k] === "string" ? (o[k] as string).trim() || undefined : undefined;
@@ -84,15 +82,25 @@ export function resolveProjectConfig(): ProjectConfig {
         if (ns) cfg.namespace = ns;
         if (url) cfg.url = url;
         if (tf) cfg.token_file = tf;
-        return cfg;
+        return { path: candidate, cfg };
       }
     } catch {
       // absent or invalid — keep walking
     }
     const parent = path.dirname(dir);
-    if (parent === dir) return {};
+    if (parent === dir) return null;
     dir = parent;
   }
+}
+
+/**
+ * Reads the nearest `.pi/ijima.json` walking up from the process cwd —
+ * the repo declares which wall it belongs to, so an org repo cloned
+ * anywhere lands in its namespace on first launch. Invalid JSON is
+ * ignored silently (a broken config never breaks the session).
+ */
+export function resolveProjectConfig(): ProjectConfig {
+  return findProjectConfigFile()?.cfg ?? {};
 }
 
 function readUrlFile(): string | null {
@@ -143,14 +151,52 @@ export function resolveIjimaToken(): string | null {
   return (process.env.IJIMA_TOKEN ?? "").trim() || readTokenFile();
 }
 
+/** Per-session override set by `/ijima-namespace`, `ijima_namespace`, or
+ * `--ijima-namespace`. `null` = no session override. Kept in memory (not in
+ * `process.env`) so clearing it restores the env/file chain exactly. */
+let sessionNamespace: string | null = null;
+
+/** Set or clear the in-process session namespace override (blank clears). */
+export function setSessionNamespace(ns: string | null): void {
+  const trimmed = typeof ns === "string" ? ns.trim() : "";
+  sessionNamespace = trimmed ? trimmed : null;
+}
+
 /**
- * The agent's home namespace: env `IJIMA_NAMESPACE` → the project's
- * `.pi/ijima.json` → "" (the caller's personal namespace, server
- * default). The project file is the declarative form — the repo declares
- * which wall it belongs to.
+ * The agent's home namespace: session override → env `IJIMA_NAMESPACE` →
+ * the project's `.pi/ijima.json` → "" (the caller's personal namespace,
+ * server default). Resolved per call — never cached across cwd changes.
  */
 export function homeNamespace(): string {
-  return ((process.env.IJIMA_NAMESPACE ?? "").trim() || resolveProjectConfig().namespace || "");
+  return (
+    sessionNamespace ||
+    (process.env.IJIMA_NAMESPACE ?? "").trim() ||
+    resolveProjectConfig().namespace ||
+    ""
+  );
+}
+
+export interface HomeNamespaceInfo {
+  namespace: string;
+  source: "session" | "env" | "project" | "personal";
+  configPath?: string;
+}
+
+/** Home namespace plus where it came from (for status reports and diagnostics). */
+export function homeNamespaceInfo(): HomeNamespaceInfo {
+  if (sessionNamespace) return { namespace: sessionNamespace, source: "session" };
+  const envNs = (process.env.IJIMA_NAMESPACE ?? "").trim();
+  if (envNs) return { namespace: envNs, source: "env" };
+  const found = findProjectConfigFile();
+  if (found?.cfg.namespace) {
+    return { namespace: found.cfg.namespace, source: "project", configPath: found.path };
+  }
+  return { namespace: "", source: "personal" };
+}
+
+/** Appends `?namespace=<ns>` for an explicit target namespace (e.g. probes). */
+function withExplicitNs(p: string, ns: string): string {
+  return p + (p.includes("?") ? "&" : "?") + `namespace=${encodeURIComponent(ns)}`;
 }
 
 /** Appends `?namespace=` (or `&`) when a home namespace is configured. */
@@ -280,6 +326,13 @@ export function build_save_request(
 // ---------------------------------------------------------------------------
 
 export default function (pi: ExtensionAPI) {
+  pi.registerFlag("ijima-namespace", {
+    description:
+      "Set the Ijima home namespace for this session (overrides IJIMA_NAMESPACE and .pi/ijima.json)",
+    type: "string",
+    default: "",
+  });
+
   // ----- memory_search (POST /memories/search, memory:read) -----
   pi.registerTool({
     name: "memory_search",
@@ -471,7 +524,7 @@ export default function (pi: ExtensionAPI) {
     }),
     async execute(_tid, params, signal) {
       const { ok, status, text } = await ijimaFetch(
-        `/memories/${params.id}`,
+        withHome(`/memories/${params.id}`),
         "memory:write",
         { method: "DELETE" },
         signal,
@@ -572,7 +625,7 @@ export default function (pi: ExtensionAPI) {
         null, // confidence defaults to 1.0 in Rust
       );
       const { ok, status, text } = await ijimaFetch(
-        "/kg/triples",
+        withHome("/kg/triples"),
         "knowledge:write",
         { method: "POST", body },
         signal,
@@ -615,7 +668,7 @@ export default function (pi: ExtensionAPI) {
     }),
     async execute(_tid, params, signal) {
       const { ok, status, text } = await ijimaFetch(
-        `/kg/entities/${params.entity}`,
+        withHome(`/kg/entities/${params.entity}`),
         "knowledge:read",
         undefined,
         signal,
@@ -650,7 +703,7 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Object({}),
     async execute(_tid, _params, signal) {
       const { ok, status, text } = await ijimaFetch(
-        "/kg/stats",
+        withHome("/kg/stats"),
         "knowledge:read",
         undefined,
         signal,
@@ -698,7 +751,7 @@ export default function (pi: ExtensionAPI) {
       // Step 1: find the triple
       const qs = `subject=${encodeURIComponent(params.subject)}&predicate=${encodeURIComponent(params.predicate)}&object=${encodeURIComponent(params.object)}`;
       const find = await ijimaFetch(
-        `/kg/triples?${qs}`,
+        withHome(`/kg/triples?${qs}`),
         "knowledge:read",
         undefined,
         signal,
@@ -721,7 +774,7 @@ export default function (pi: ExtensionAPI) {
       // Step 2: invalidate the first match
       const tripleId = triples[0].id;
       const inv = await ijimaFetch(
-        `/kg/triples/${tripleId}/invalidate`,
+        withHome(`/kg/triples/${tripleId}/invalidate`),
         "knowledge:write",
         { method: "POST" },
         signal,
@@ -753,7 +806,7 @@ export default function (pi: ExtensionAPI) {
     }),
     async execute(_tid, _params, signal) {
       const { ok, status, text } = await ijimaFetch(
-        "/kg/timeline",
+        withHome("/kg/timeline"),
         "knowledge:read",
         undefined,
         signal,
@@ -792,6 +845,7 @@ export default function (pi: ExtensionAPI) {
   // ---------------------------------------------------------------------
 
   let wakeUpText: string | null = null;
+  let knownPrincipal: string | null = null;
 
   const refreshWakeUp = async (): Promise<void> => {
     const { ok, text } = await ijimaFetch(withHome("/wakeup"), "memory:read", {
@@ -803,10 +857,13 @@ export default function (pi: ExtensionAPI) {
     }
     try {
       const w = JSON.parse(text) as {
-        identity?: unknown;
+        identity?: { principal?: string };
         personal_essentials?: Array<{ content?: string }>;
         doctrine?: Array<{ content?: string }>;
       };
+      if (typeof w.identity?.principal === "string" && w.identity.principal) {
+        knownPrincipal = w.identity.principal;
+      }
       const parts: string[] = [];
       if (Array.isArray(w.personal_essentials) && w.personal_essentials.length) {
         parts.push(
@@ -832,8 +889,299 @@ export default function (pi: ExtensionAPI) {
     }
   };
 
-  pi.on("session_start", async () => {
+  // ---------------------------------------------------------------------
+  // Home namespace control: `/ijima-namespace` command, `ijima_namespace`
+  // tool, `--ijima-namespace` flag, `appendEntry` persistence per session.
+  // ---------------------------------------------------------------------
+
+  const NAMESPACE_ENTRY_TYPE = "ijima-home-namespace";
+
+  const updateNamespaceStatus = (ctx: any): void => {
+    try {
+      if (ctx?.hasUI && typeof ctx.ui?.setStatus === "function") {
+        const ns = homeNamespace();
+        ctx.ui.setStatus("ijima-home", ns ? `ijima:${ns}` : undefined);
+      }
+    } catch {
+      // footer status is best-effort
+    }
+  };
+
+  const namespaceStatusText = (): string => {
+    const info = homeNamespaceInfo();
+    if (info.source === "personal") {
+      return (
+        "Ijima home namespace: personal (server default ns_<principal>_private; " +
+        "no session override, IJIMA_NAMESPACE unset, no .pi/ijima.json namespace)."
+      );
+    }
+    const where =
+      info.source === "session"
+        ? "session override (/ijima-namespace or --ijima-namespace)"
+        : info.source === "env"
+          ? "IJIMA_NAMESPACE environment variable"
+          : `.pi/ijima.json (${info.configPath})`;
+    return `Ijima home namespace: ${info.namespace} (source: ${where})`;
+  };
+
+  const validNamespaceToken = (ns: string | undefined): ns is string =>
+    typeof ns === "string" && ns.trim().length > 0 && !/\s/.test(ns.trim());
+
+  const probeNamespace = async (
+    ns: string,
+  ): Promise<{ ok: boolean; message: string }> => {
+    const res = await ijimaFetch(withExplicitNs("/memories?limit=1", ns), "memory:read", {
+      method: "GET",
+    });
+    if (res.ok) return { ok: true, message: "" };
+    if (res.status === 403) {
+      let principal = knownPrincipal;
+      if (!principal) {
+        const w = await ijimaFetch("/wakeup", "memory:read", { method: "GET" });
+        if (w.ok) {
+          try {
+            const p = JSON.parse(w.text)?.identity?.principal;
+            if (typeof p === "string" && p) {
+              principal = p;
+              knownPrincipal = p;
+            }
+          } catch {
+            // leave principal unknown
+          }
+        }
+      }
+      const who = principal ?? "<principal>";
+      return {
+        ok: false,
+        message:
+          `REFUSED: namespace "${ns}" returned HTTP 403 for principal ${who}. ` +
+          "Shared walls are membership-gated and the name must be exact " +
+          "(e.g. ns_kellas_shared, ns_orthant_shared). An admin can grant access: " +
+          `curl -X POST "$IJIMA_URL/namespaces/grant" -H "Authorization: Bearer $IJIMA_ADMIN_TOKEN" ` +
+          `-H 'Content-Type: application/json' ` +
+          `-d '{"namespace":"${ns}","principal":"${who}"}' . ` +
+          "Or pass 'force' to set it without checking.",
+      };
+    }
+    return {
+      ok: false,
+      message:
+        `REFUSED: could not verify namespace "${ns}" (${
+          res.status === 0 ? "daemon unreachable" : `HTTP ${res.status}`
+        }): ${res.text.slice(0, 200)}. Pass 'force' to set it anyway.`,
+    };
+  };
+
+  const applySetNamespace = async (
+    ns: string,
+    force: boolean,
+    persist: boolean,
+  ): Promise<{ ok: boolean; text: string }> => {
+    if (!validNamespaceToken(ns)) {
+      return { ok: false, text: `REFUSED: "${ns}" is not a valid namespace name (one non-space token required).` };
+    }
+    const clean = ns.trim();
+    if (!force) {
+      const probe = await probeNamespace(clean);
+      if (!probe.ok) return { ok: false, text: probe.message };
+    }
+    setSessionNamespace(clean);
+    if (persist) pi.appendEntry(NAMESPACE_ENTRY_TYPE, { namespace: sessionNamespace });
     await refreshWakeUp();
+    return {
+      ok: true,
+      text:
+        namespaceStatusText() +
+        ". Saves, auto-captures, knowledge_* and wake-up now use it; memory_search stays scope=visible.",
+    };
+  };
+
+  const applyClearNamespace = async (persist: boolean): Promise<string> => {
+    setSessionNamespace(null);
+    if (persist) pi.appendEntry(NAMESPACE_ENTRY_TYPE, { namespace: null });
+    await refreshWakeUp();
+    return namespaceStatusText() + ". Session override cleared.";
+  };
+
+  const applyPinNamespace = async (
+    ns: string,
+    cwd: string,
+    force: boolean,
+  ): Promise<{ ok: boolean; text: string }> => {
+    if (!validNamespaceToken(ns)) {
+      return { ok: false, text: `REFUSED: "${ns}" is not a valid namespace name (one non-space token required).` };
+    }
+    const clean = ns.trim();
+    if (!force) {
+      const probe = await probeNamespace(clean);
+      if (!probe.ok) return { ok: false, text: probe.message };
+    }
+    const file = path.join(cwd, ".pi", "ijima.json");
+    let next: Record<string, unknown> = {};
+    if (fs.existsSync(file)) {
+      try {
+        const parsed: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          return { ok: false, text: `REFUSED: ${file} is not a JSON object — not overwriting it.` };
+        }
+        next = { ...(parsed as Record<string, unknown>) };
+      } catch (err) {
+        return {
+          ok: false,
+          text: `REFUSED: ${file} is not valid JSON (${err instanceof Error ? err.message : String(err)}) — not overwriting it.`,
+        };
+      }
+    }
+    next.namespace = clean;
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(next, null, 2) + "\n", "utf8");
+    } catch (err) {
+      return { ok: false, text: `REFUSED: could not write ${file}: ${err instanceof Error ? err.message : String(err)}` };
+    }
+    await refreshWakeUp();
+    const active = homeNamespace();
+    const maskedNote =
+      active !== clean
+        ? ` Note: currently masked by ${homeNamespaceInfo().source} (${active || "personal"}); run /ijima-namespace default to use the pinned value.`
+        : "";
+    return {
+      ok: true,
+      text: `Pinned namespace ${clean} in ${file} (url/token_file keys preserved). New pi sessions in this directory tree use it.${maskedNote}`,
+    };
+  };
+
+  const USAGE =
+    "Usage: /ijima-namespace [status] | <namespace> [force] | pin <namespace> [force] | default " +
+    "(aliases: reset, clear, off)";
+
+  pi.registerCommand("ijima-namespace", {
+    description:
+      "Show or set this session's Ijima home namespace (/ijima-namespace ns_kellas_shared | pin <ns> | default)",
+    getArgumentCompletions: (prefix) => {
+      const items = ["status", "default", "pin"]
+        .filter((v) => v.startsWith(prefix))
+        .map((v) => ({ value: v, label: v }));
+      return items.length ? items : null;
+    },
+    handler: async (args, ctx) => {
+      const raw = (args ?? "").trim();
+      const tokens = raw ? raw.split(/\s+/) : [];
+      const forceIdx = tokens.indexOf("force");
+      const force = forceIdx >= 0;
+      if (forceIdx >= 0) tokens.splice(forceIdx, 1);
+
+      if (tokens.length === 0 || (tokens.length === 1 && tokens[0] === "status")) {
+        ctx.ui.notify(namespaceStatusText(), "info");
+        return;
+      }
+      if (tokens.length === 1 && ["default", "reset", "clear", "off"].includes(tokens[0])) {
+        const text = await applyClearNamespace(true);
+        updateNamespaceStatus(ctx);
+        ctx.ui.notify(text, "info");
+        return;
+      }
+      if (tokens[0] === "pin") {
+        if (tokens.length !== 2) {
+          ctx.ui.notify(USAGE, "error");
+          return;
+        }
+        const res = await applyPinNamespace(tokens[1], ctx.cwd ?? process.cwd(), force);
+        updateNamespaceStatus(ctx);
+        ctx.ui.notify(res.text, res.ok ? "info" : "error");
+        return;
+      }
+      if (tokens.length !== 1) {
+        ctx.ui.notify(USAGE, "error");
+        return;
+      }
+      const res = await applySetNamespace(tokens[0], force, true);
+      updateNamespaceStatus(ctx);
+      ctx.ui.notify(res.text, res.ok ? "info" : "error");
+    },
+  });
+
+  pi.registerTool({
+    name: "ijima_namespace",
+    label: "Ijima Namespace",
+    description:
+      "Show or change this session's Ijima home namespace (saves, auto-captures, knowledge_*, wake-up). " +
+      "action='status' reports the namespace and its source; 'set' points this session at `namespace` " +
+      "(verified on the daemon unless force=true; survives session resume); 'pin' writes it to " +
+      ".pi/ijima.json in the session cwd for future sessions in that directory tree; 'clear' removes " +
+      "the session override. memory_search always stays scope=visible.",
+    parameters: Type.Object({
+      action: Type.Union([
+        Type.Literal("status"),
+        Type.Literal("set"),
+        Type.Literal("pin"),
+        Type.Literal("clear"),
+      ]),
+      namespace: Type.Optional(
+        Type.String({
+          description: "Exact namespace name, e.g. ns_kellas_shared or ns_orthant_shared (required for set/pin)",
+        }),
+      ),
+      force: Type.Optional(
+        Type.Boolean({
+          description: "Skip the daemon access check for set/pin (default false)",
+        }),
+      ),
+    }),
+    async execute(_tid, params, _signal, _onUpdate, ctx) {
+      const force = params.force ?? false;
+      let out: { ok: boolean; text: string };
+      if (params.action === "status") {
+        out = { ok: true, text: namespaceStatusText() };
+      } else if (params.action === "clear") {
+        out = { ok: true, text: await applyClearNamespace(true) };
+      } else if (params.action === "set") {
+        out = params.namespace
+          ? await applySetNamespace(params.namespace, force, true)
+          : { ok: false, text: "REFUSED: namespace is required for action='set'." };
+      } else {
+        out = params.namespace
+          ? await applyPinNamespace(params.namespace, ctx?.cwd ?? process.cwd(), force)
+          : { ok: false, text: "REFUSED: namespace is required for action='pin'." };
+      }
+      updateNamespaceStatus(ctx);
+      const info = homeNamespaceInfo();
+      return {
+        content: [{ type: "text" as const, text: out.text }],
+        details: { ok: out.ok, namespace: info.namespace, source: info.source },
+      };
+    },
+  });
+
+  pi.on("session_start", async (_event, ctx) => {
+    // Restore session override from the active branch (not abandoned branches),
+    // with an explicit --ijima-namespace CLI flag winning over stored entries.
+    let branchNs: string | null = null;
+    try {
+      const branch = ctx.sessionManager.getBranch();
+      for (let i = branch.length - 1; i >= 0; i--) {
+        const e = branch[i] as any;
+        if (e?.type === "custom" && e?.customType === NAMESPACE_ENTRY_TYPE) {
+          const v = e.data?.namespace;
+          branchNs = typeof v === "string" && v.trim() ? v.trim() : null;
+          break;
+        }
+      }
+    } catch {
+      branchNs = null;
+    }
+    const rawFlag = pi.getFlag("ijima-namespace");
+    const flagNs = typeof rawFlag === "string" ? rawFlag.trim() : "";
+    if (flagNs) {
+      setSessionNamespace(flagNs);
+      if (branchNs !== sessionNamespace) {
+        pi.appendEntry(NAMESPACE_ENTRY_TYPE, { namespace: sessionNamespace });
+      }
+    } else {
+      setSessionNamespace(branchNs);
+    }
+    await refreshWakeUp();
+    updateNamespaceStatus(ctx);
   });
 
   // Auto-capture: after each assistant turn, store the exchange. The
@@ -905,7 +1253,10 @@ export default function (pi: ExtensionAPI) {
       "  corpora live in `ns_import_*` staging; org walls need membership. An \"empty\" result is\n" +
       "  usually correct scoping — never conclude the store is broken or misrouted from probes.\n" +
       "- `memory_search` spans everything you can read. Use it before concluding anything is new.\n" +
-      "- Wake-up context self-primes: auto-captured exchanges surface as essentials next session." ;
+      "- Wake-up context self-primes: auto-captured exchanges surface as essentials next session.\n" +
+      "- Home namespace for saves, auto-captures, knowledge_* and wake-up: `" +
+      (homeNamespace() || "personal") +
+      "` (personal = principal's private wall). Switch with `ijima_namespace` action='set' or the user's /ijima-namespace; `project` arg is only a tag." ;
     return {
       systemPrompt: event.systemPrompt + reminder + (wakeUpText ? "\n\n" + wakeUpText : ""),
     };

@@ -15,10 +15,12 @@ Three environment variables — only the token is required:
 | `IJIMA_NAMESPACE` | **Home namespace** (see below) | `.pi/ijima.json` `namespace` (see below) → personal |
 | `IJIMA_HOME` | Overrides `~` expansion (containers, tests) | the real home directory |
 
-Precedence is always **environment → project file (`.pi/ijima.json`, nearest
-walking up from the session root) → default** — for all three connection
-knobs (`namespace`, `url`, `token_file`). The file may also set `url` and
-`token_file` directly.
+For `url` and `token_file`, precedence is always **environment → project
+file (`.pi/ijima.json`, nearest walking up from the process cwd) → default**.
+For `namespace`, precedence is **session override → environment → project
+file → personal** (the session override is set with `/ijima-namespace`,
+`--ijima-namespace` or the `ijima_namespace` tool; see below). The file may
+also set `url` and `token_file` directly.
 
 Mint the grant on the daemon:
 
@@ -62,9 +64,38 @@ The extension reads the nearest `.pi/ijima.json` walking up from the
 session root (nearest wins, so a monorepo can override a parent). Optional
 `url` and `token_file` keys pin the daemon and credentials the same way.
 Precedence is always **environment → project file → default**, so an
-exported `IJIMA_NAMESPACE` overrides the declaration — and an org repo
+an exported `IJIMA_NAMESPACE` overrides the declaration — and an org repo
 cloned anywhere lands in its wall on first launch, no shell configuration
 at all. This is the recommended form for multi-org fleets.
+
+**Worktrees:** the walk follows `process.cwd()`, not git. A worktree under
+`~/worktrees/...` outside the repo directory never passes through the
+repo's `.pi/ijima.json` and falls back to your personal namespace. Use
+`/ijima-namespace` in that session, `pin` a `.pi/ijima.json` in the
+worktree, or set `IJIMA_NAMESPACE`.
+
+### Pointing a session from inside pi (`/ijima-namespace`)
+
+To switch walls without restarting pi or editing shell env:
+
+```
+/ijima-namespace ns_kellas_shared      # Kellas Cat wall, this session
+/ijima-namespace ns_orthant_shared     # Studio Orthant wall, this session
+/ijima-namespace pin ns_orthant_shared # also write .pi/ijima.json in cwd
+/ijima-namespace default               # clear session override
+```
+
+Or start pi already pointed: `pi --ijima-namespace ns_orthant_shared`.
+The agent can do it too via the `ijima_namespace` tool
+(`action: "status" | "set" | "pin" | "clear"`).
+
+Session overrides are persisted in the session file (not `process.env`)
+and restored from the active branch on resume. Before setting or pinning,
+the extension checks `GET /memories?namespace=<ns>&limit=1`; a 403 or
+unreachable daemon refuses the switch and prints the admin
+`/namespaces/grant` command for your principal (pass `force` to override).
+Saves, auto-captures, `memory_delete`, `knowledge_*` and wake-up follow the
+home namespace; `memory_search` stays `scope=visible` so recall spans walls.
 
 ## The loop-closers
 

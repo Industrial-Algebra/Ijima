@@ -4,11 +4,13 @@
 [pi](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) — the
 Anima ecosystem's centralized agent memory service.
 
-Registers nine tools backed by a wasm-mapped client core:
+Registers nine memory/knowledge tools backed by a wasm-mapped client core,
+plus one namespace-control tool:
 
 - `memory_search`, `memory_save`, `memory_delete`, `memory_check_duplicate`
 - `knowledge_add`, `knowledge_query`, `knowledge_status`,
   `knowledge_invalidate`, `knowledge_timeline`
+- `ijima_namespace` — inspect or switch the session's home namespace
 
 ## Per-project configuration (`.pi/ijima.json`)
 
@@ -20,10 +22,19 @@ of org scoping. Put a config at the project root:
 ```
 
 Optional keys `url` and `token_file` pin the daemon and credentials the
-same way. Resolution walks up from the session root (nearest file wins),
-and precedence is always **environment variable → project file → default**,
-so an exported `IJIMA_NAMESPACE` still overrides the declaration. Invalid
-JSON is ignored silently — a broken config never breaks a session.
+same way. Resolution walks up from the process cwd (nearest file wins).
+For `namespace`, precedence is **session override → environment variable →
+project file → personal**; for `url` and `token_file` it is **environment
+variable → project file → default**. Invalid JSON is ignored silently — a
+broken config never breaks a session.
+
+> **Worktrees.** The walk starts at `process.cwd()` and stops at the
+> nearest `.pi/ijima.json`. A worktree checked out outside the main
+> checkout's directory tree (e.g. `~/worktrees/<repo>/<branch>` next to
+> `~/worktrees` rather than inside the repo) never passes through the
+> main checkout's `.pi/ijima.json` and lands in your personal namespace
+> unless you set the namespace in that session, pin one in the worktree,
+> or export `IJIMA_NAMESPACE`.
 
 ### Environment variables
 
@@ -31,8 +42,50 @@ JSON is ignored silently — a broken config never breaks a session.
 |---|---|---|
 | `IJIMA_TOKEN` | Multi-capability grant | `IJIMA_TOKEN_FILE` → `token_file` (project) → `~/.config/ijima/token` |
 | `IJIMA_URL` | Daemon base URL | `IJIMA_URL_FILE` → `url` (project) → `~/.config/ijima/url` → `http://127.0.0.1:7373` |
-| `IJIMA_NAMESPACE` | Home namespace | `namespace` (project) → personal |
+| `IJIMA_NAMESPACE` | Home namespace | `namespace` (project) → personal (session override beats both) |
 | `IJIMA_HOME` | Overrides `~` expansion (containers, tests) | real home directory |
+
+## Switching namespace from inside a session (`/ijima-namespace`)
+
+Point a running session at a wall without restarting pi or editing shell
+environment:
+
+```
+/ijima-namespace                      # show current wall and where it came from
+/ijima-namespace ns_kellas_shared     # switch this session to the Kellas Cat wall
+/ijima-namespace ns_orthant_shared    # switch to the Studio Orthant wall
+/ijima-namespace pin ns_orthant_shared # also write .pi/ijima.json in this cwd for future sessions
+/ijima-namespace default              # clear session override (aliases: reset, clear, off)
+```
+
+- **Session scope and persistence.** A session override beats
+  `IJIMA_NAMESPACE` and `.pi/ijima.json`. It is stored in the session file
+  via `pi.appendEntry` and restored on `resume`/`reload` from the active
+  branch (`getBranch()`), so tree navigation to an earlier branch restores
+  the wall that branch was using. It does not mutate `process.env`.
+- **Checked before switching.** `set` and `pin` first probe
+  `GET /memories?namespace=<ns>&limit=1`, then refreshes `/wakeup` from
+  the new wall on success.
+  On HTTP 403 (misspelled wall name or principal not yet granted
+  membership) or an unreachable daemon, the switch is **refused** and the
+  message names the principal and prints an admin `/namespaces/grant`
+  command. Pass `force` (or `force=true` on the tool) to switch anyway.
+  `pin` merges into an existing `.pi/ijima.json`, preserving `url` and
+  `token_file`, and refuses to overwrite invalid JSON.
+- **At launch:** `pi --ijima-namespace ns_orthant_shared` (the flag also
+  wins over a saved session override when passed on resume).
+- **From the agent:** the `ijima_namespace` tool takes
+  `action: "status" | "set" | "pin" | "clear"`, plus optional `namespace`
+  and `force`. The current wall is also shown in the footer status line
+  (`ijima:<ns>` when a home namespace is set) and in the system-prompt
+  memory reminder.
+- **What follows the home namespace.** `memory_save`, auto-capture,
+  `memory_check_duplicate`, wake-up, **`memory_delete` and all
+  `knowledge_*` calls** go to the home namespace (when set).
+  **`memory_search` stays `scope=visible`** on purpose, so you can still
+  recall across walls. The `project` argument to `memory_save` is metadata
+  only — it never selects a namespace. Home namespace affects where new
+  writes land, not where older memories in other walls live.
 
 ## Setup
 
